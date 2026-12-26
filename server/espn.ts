@@ -262,7 +262,7 @@ const isRelegationZone = (zone?: string) => /relegation/i.test(zone || "");
 const points = (n: number) => `${n} point${n === 1 ? "" : "s"}`;
 
 // Written by hand, so each one expires: an old note would be false information.
-const CONTEXT_NOTES: { slug: LeagueSlug; until: string; teamName: string; column: "points" | "relegation"; text: string; url: string; deducted?: number }[] = [
+const CONTEXT_NOTES: { slug: LeagueSlug; until: string; teamName: string; column: "points" | "relegation"; text: string; url: string; deducted?: { points: number; on: string } }[] = [
   {
     slug: "eng.1",
     until: "2027-01-20",
@@ -277,9 +277,9 @@ const CONTEXT_NOTES: { slug: LeagueSlug; until: string; teamName: string; column
     until: "2027-06-30",
     teamName: "Marseille",
     column: "points",
-    text: "Marseille were docked one point on Dec 17 for missing financial targets. ESPN's table, used here, still shows the old total. The gaps under The races include the deduction.",
+    text: "Marseille were docked one point on Dec 17 for missing financial targets. ESPN's table, used here, still shows the old total. The gaps listed under The races and Next matches include the deduction.",
     url: "https://www.espn.com/soccer/story/_/id/50817775/marseille-docked-one-point-financial-watchdog-ruling",
-    deducted: 1,
+    deducted: { points: 1, on: "2026-12-17" },
   },
 ];
 
@@ -288,13 +288,22 @@ const activeNotes = (standings: StandingEntry[], slug: LeagueSlug, now: Date) =>
   // A deduction's note goes away once the table's points no longer add up to wins and draws alone
   standings.some(t => t.teamName === n.teamName && (!n.deducted || t.points === t.wins * 3 + t.draws)));
 
-/** The table with point deductions that ESPN hasn't applied. Its order is left alone. */
+/** The table with point deductions that ESPN hasn't applied. Zones belong to places, not teams. */
 function withDeductions(standings: StandingEntry[], slug: LeagueSlug, now = new Date()): StandingEntry[] {
   const notes = activeNotes(standings, slug, now);
-  return standings.map(t => {
-    const deducted = notes.find(n => n.teamName === t.teamName)?.deducted;
-    return deducted ? { ...t, points: t.points - deducted } : t;
-  });
+  if (!notes.some(n => n.deducted)) return standings;
+  return standings
+    .map(t => ({ ...t, points: t.points - (notes.find(n => n.teamName === t.teamName)?.deducted?.points ?? 0) }))
+    .sort((a, b) => b.points - a.points)
+    .map((t, i) => ({ ...t, rank: i + 1, zone: standings[i].zone }));
+}
+
+/** Points won on the pitch, and what was docked when: a result is explained by the points that counted at the time. */
+export function earnedPoints(standings: StandingEntry[], slug: LeagueSlug, now = new Date()) {
+  const docked = CONTEXT_NOTES.filter(n => n.slug === slug && n.deducted && now < new Date(n.until));
+  const deductions = docked.flatMap(n => standings.filter(t => t.teamName === n.teamName).map(t => ({ teamId: t.teamId, ...n.deducted! })));
+  const earned = standings.map(t => (deductions.some(d => d.teamId === t.teamId) ? { ...t, points: t.wins * 3 + t.draws } : t));
+  return { standings: earned, deductions };
 }
 
 /** Plain statements read straight off the table. */
@@ -313,7 +322,9 @@ export function computeInsights(table: StandingEntry[], slug: LeagueSlug, now = 
     const gap = lead === 0
       ? `${leader.teamName} and ${second.teamName} are level on points at the top`
       : `${leader.teamName} lead ${second.teamName} by ${points(lead)}`;
-    insights.title = lead === 0 ? `${gap}.` : `${gap} with ${left} to play.`;
+    const docked = [leader, second].find(t => table.some(r => r.teamId === t.teamId && r.points !== t.points));
+    const counting = docked ? `, counting the points ${docked.teamName} were docked` : "";
+    insights.title = lead === 0 ? `${gap}${counting}.` : `${gap} with ${left} to play${counting}.`;
   }
 
   // Follow the table's own European places, counted from the top. A cup winner
@@ -494,7 +505,7 @@ async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
     live: matches.live,
     tableReadAt: tableReadAt ?? 0, // unknown: nothing is claimed about the table
   };
-  const latestResults = rankResults(ranking);
+  const latestResults = rankResults({ ...ranking, ...earnedPoints(standings, slug) });
   const next = rankUpcoming({ ...ranking, standings: withDeductions(standings, slug) });
   const iso = (timestamp?: number) => (timestamp ? new Date(timestamp).toISOString() : undefined);
 

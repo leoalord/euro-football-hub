@@ -82,11 +82,12 @@ function MoveMark({ up, good, amount, label, places = false }: { up: boolean; go
 /** Names the day the marks in the table compare with. Nothing without saved history. */
 export function ChangesNote({ changes }: { changes?: TableChanges }) {
   if (!changes) return null;
+  const unsized = Object.values(changes.teams).some(t => [t.title, t.relegation].some(m => m && !m.points));
   const date = <time dateTime={changes.since} className="font-medium text-foreground">{savedDate(changes.since)}</time>;
   return (
     <p className="mb-2 text-[13px] text-muted-foreground" data-testid="changes-note">
       {Object.keys(changes.teams).length > 0
-        ? <>Since {date}: <span className="whitespace-nowrap">▲▼ places,</span> <span className="whitespace-nowrap">+/− percentage points</span></>
+        ? <>Since {date}: <span className="whitespace-nowrap">▲▼ places,</span> <span className="whitespace-nowrap">+/− percentage points{unsized && ", ↑↓ size unknown"}</span></>
         : <>No place changes or big chance moves recorded since {date}</>}
     </p>
   );
@@ -135,12 +136,9 @@ function ChanceCell({ chance, kind, confirmed, move, since, noted = false }: {
     : chance.thin ? "Rough figure: few trades or a wide gap between buyers and sellers" : undefined;
   return (
     <td className={`${cell} ${color}`} title={note}>
-      {move && since && (
-        <span className="hidden xl:inline mr-1.5"><ChanceMark move={move} kind={kind} since={since} /></span>
-      )}
       {chance.label}{chance.thin && <span aria-label="rough figure">*</span>}{noted && <NoteSign />}
       {move && since && (
-        <span className="block xl:hidden leading-none pb-0.5"><ChanceMark move={move} kind={kind} since={since} /></span>
+        <span className="block leading-none pb-0.5"><ChanceMark move={move} kind={kind} since={since} /></span>
       )}
     </td>
   );
@@ -226,7 +224,7 @@ export function LeagueTable({ standings, changes, notes = [], detailed = false }
             <td className="text-right py-2 px-1 xl:px-2 tabular-nums text-muted-foreground hidden sm:table-cell">
               {team.goalDifference > 0 ? `+${team.goalDifference}` : team.goalDifference}
             </td>
-            <td className="text-right py-2 px-1 xl:px-2 tabular-nums font-semibold text-foreground">{team.points}{noted("points") && <NoteSign />}</td>
+            <td className="text-right py-2 px-1 xl:px-2 tabular-nums font-semibold text-foreground whitespace-nowrap">{team.points}{noted("points") && <NoteSign />}</td>
             <td className={`text-center py-2 px-1 xl:px-2 hidden sm:table-cell`}>
               <FormIndicator form={team.recentForm} />
             </td>
@@ -273,7 +271,7 @@ export function TableKey({ league }: { league?: LeagueData }) {
         Title and Relegated are chances taken from prices on Kalshi, a prediction market. It is one source, not an
         average yet. Prices include a small margin, so a column can add up to more than it should. An asterisk (*) marks a rough
         figure from a market with few trades. A {"<"} marks an upper limit: nobody is offering to buy, so the real chance may be much lower. A dash means there is no price reliable enough to show.
-        {" "}Moves in a chance are shown from 3 percentage points, or 10 for a rough figure.
+        {" "}Moves in a chance are shown from 3 percentage points, or 10 when today's figure is rough. The earlier figure may have been rough too.
         {hasPlayoff && " In Germany and France, 16th place goes to a relegation play-off."}
       </p>
     </div>

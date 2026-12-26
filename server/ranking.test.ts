@@ -133,6 +133,36 @@ test("a match that may have ended since the list was read stops claims about the
   assert.equal(run([game(1, 2, [0, 0], undefined, "2027-01-08T21:00Z")]), true);
 });
 
+test("gaps say they are measured over the round, not at kickoff", () => {
+  // Leverkusen won the day before, so Freiburg were 4 behind at kickoff but 3 behind when the round began
+  const freiburg = ranked("ger.1").find(m => m.homeTeam.name === "SC Freiburg")!;
+  assert.equal(freiburg.reason!.text, "Winner at 90+4'. SC Freiburg now 1 point off the top, 3 before the round");
+});
+
+test("points docked later leave older rounds alone and count in newer ones", () => {
+  const { standings, finished } = real["fra.1"];
+  const { teamId } = standings.find(t => t.teamName === "Marseille")!;
+  const deductions = [{ teamId, points: 1, on: "2026-12-17" }];
+  const psg = (list: Match[]) => list.find(m => [m.homeTeam.name, m.awayTeam.name].includes("Paris Saint-Germain"))!.reason?.text;
+  assert.equal(psg(rankResults({ slug: "fra.1", standings, finished, deductions })), "Paris Saint-Germain ended the round 8 points clear");
+  // Made-up next round: PSG draw, Marseille win
+  const team = (n: string) => standings.find(t => t.teamName === n)!;
+  const play = (h: string, a: string, score: [number, number]): Match => ({
+    id: h, date: "2027-01-03T15:00Z", status: "Full Time",
+    homeTeam: { id: team(h).teamId, name: h, abbreviation: "", logo: "", score: score[0] },
+    awayTeam: { id: team(a).teamId, name: a, abbreviation: "", logo: "", score: score[1] },
+  });
+  const others = standings.map(t => t.teamName).filter(n => !["Paris Saint-Germain", "Marseille", "Brest", "Lens"].includes(n));
+  const round = [play("Lens", "Paris Saint-Germain", [1, 1]), play("Brest", "Marseille", [0, 1]), ...[0, 2, 4].map(i => play(others[i], others[i + 1], [0, 0]))];
+  const add = (id: string) => round.reduce((n, m) => {
+    const [us, them] = m.homeTeam.id === id ? [m.homeTeam, m.awayTeam] : m.awayTeam.id === id ? [m.awayTeam, m.homeTeam] : [];
+    return !us ? n : n + (us.score! > them!.score! ? 3 : us.score === them!.score ? 1 : 0);
+  }, 0);
+  const after = standings.map(t => ({ ...t, points: t.points + add(t.teamId), gamesPlayed: t.gamesPlayed + (round.some(m => [m.homeTeam.id, m.awayTeam.id].includes(t.teamId)) ? 1 : 0) }))
+    .sort((a, b) => b.points - a.points).map((t, i) => ({ ...t, zone: standings[i].zone }));
+  assert.equal(psg(rankResults({ slug: "fra.1", standings: after, finished: [...finished, ...round], deductions })), "Paris Saint-Germain's lead cut from 9 to 7 points over the round");
+});
+
 test("missing scores and incomplete tables give no claims and don't crash", () => {
   const { standings, finished } = real["eng.1"];
   const broken = finished.map(m => (m.homeTeam.name === "Brentford" ? { ...m, homeTeam: { ...m.homeTeam, score: null } } : m));
@@ -166,7 +196,7 @@ test("a result's reason never points the other way from the result", () => {
     if (/moved into|went top/.test(text)) assert.ok(text.startsWith(winner.name), text);
     if (/dropped|lost top/.test(text)) assert.ok(text.startsWith(loser.name), text);
   }
-  assert.equal(ranked("ita.1").find(m => m.homeTeam.name === "Fiorentina")!.reason!.text, "Fiorentina now level on points with 18th, from 1 point clear");
+  assert.equal(ranked("ita.1").find(m => m.homeTeam.name === "Fiorentina")!.reason!.text, "Fiorentina now level on points with 18th, 1 point clear before the round");
 });
 
 test("race results outrank mid-table ones that were just as likely", () => {
@@ -267,7 +297,9 @@ test("an empty or unfinished table doesn't break anything", () => {
   assert.deepEqual(rankResults({ slug: "eng.1", standings: [], finished: [], scheduled: [] }), []);
   assert.deepEqual(raceEdges([], "eng.1"), []);
   const start = league(() => 0, 38);
-  assert.equal(rankUpcoming({ slug: "eng.1", standings: start, finished: [], scheduled: [game(1, 2, null)] }).length, 1);
+  const opening = rankUpcoming({ slug: "eng.1", standings: start.map(t => ({ ...t, gamesPlayed: 0 })), finished: [], scheduled: [game(1, 2, null), game(3, 4, null)] });
+  assert.equal(opening.length, 2);
+  assert.ok(opening.every(m => !m.reason), "no rivals before a ball is kicked");
 });
 
 test("closing odds come only from DraftKings' pre-match line", () => {

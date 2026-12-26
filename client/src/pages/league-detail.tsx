@@ -3,14 +3,14 @@ import { LEAGUES, type Article, type LeagueData, type LeagueSlug, type Match } f
 import { Link, useParams } from "wouter";
 import { useEffect } from "react";
 import { ArrowLeft, ExternalLink } from "lucide-react";
-import { ChangesNote, COMP_COLORS, FormIndicator, LeagueTable, ReadTimes, TableKey } from "@/components/league-table";
+import { ChangesNote, COMP_COLORS, LeagueTable, ReadTimes, TableKey } from "@/components/league-table";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LeagueFacts, TableNotes } from "@/components/league-facts";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { hasUpdate, UpdateBody, useSiteUpdates } from "@/components/site-update";
-import { ReasonText } from "@/components/match-list";
+import { calledOff, ReasonText } from "@/components/match-list";
 import { linkSite, track } from "@/lib/analytics";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
 import { formatDistanceToNow, format, parseISO } from "date-fns";
@@ -40,6 +40,7 @@ const LEAGUE_CUP_KEYS: Record<string, string[]> = {
 function MatchCard({ match }: { match: Match }) {
   const isFinished = match.status.toLowerCase().includes("full") || match.status.toLowerCase().includes("final");
   const isLive = match.status.toLowerCase().includes("progress") || match.status.toLowerCase().includes("half");
+  const off = calledOff(match);
   const isScheduled = !isFinished && !isLive;
 
   let dateStr = "";
@@ -60,7 +61,6 @@ function MatchCard({ match }: { match: Match }) {
         <div className="flex items-center justify-end gap-2">
           <div className="flex flex-col items-end">
             <span className="text-sm font-medium text-foreground">{match.homeTeam.name}</span>
-            {match.homeTeam.form && <FormIndicator form={match.homeTeam.form} />}
           </div>
           {match.homeTeam.logo && (
             <img src={match.homeTeam.logo} alt="" className="w-5 h-5 object-contain" loading="lazy" crossOrigin="anonymous" />
@@ -71,12 +71,12 @@ function MatchCard({ match }: { match: Match }) {
         {isScheduled ? (
           <>
             <span className="text-sm font-medium text-muted-foreground">vs</span>
-            <span className="text-xs text-muted-foreground">{dateStr}</span>
+            <span className={`text-xs ${off ? "text-amber-300" : "text-muted-foreground"}`}>{off ?? dateStr}</span>
           </>
         ) : (
           <>
             <span className={`text-sm font-bold tabular-nums ${isLive ? 'text-primary' : 'text-foreground'}`}>
-              {match.homeTeam.score} - {match.awayTeam.score}
+              {match.homeTeam.score == null || match.awayTeam.score == null ? "No score yet" : `${match.homeTeam.score} - ${match.awayTeam.score}`}
             </span>
             <span className={`text-xs ${isLive ? 'text-primary font-medium' : 'text-muted-foreground'}`}>
               {isLive ? '● LIVE' : dateStr.split(",")[0]}
@@ -91,7 +91,6 @@ function MatchCard({ match }: { match: Match }) {
           )}
           <div className="flex flex-col">
             <span className="text-sm font-medium text-foreground">{match.awayTeam.name}</span>
-            {match.awayTeam.form && <FormIndicator form={match.awayTeam.form} />}
           </div>
         </div>
       </div>

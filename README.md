@@ -19,7 +19,7 @@ A real-time dashboard tracking the top 5 European football leagues — Premier L
 - **Frontend:** React 18 + Vite + Tailwind CSS + shadcn/ui
 - **Backend:** Express 5 (Node.js)
 - **Data:** ESPN public API (no auth needed) + BBC Sport RSS
-- **Odds:** DraftKings (via ESPN) + Oddschecker (hardcoded title odds)
+- **Odds:** DraftKings (via ESPN) for matches, Kalshi for title and relegation chances
 
 ## Local Development
 
@@ -84,7 +84,7 @@ A `vercel.json` is included. Note that Vercel uses serverless functions, so the 
 
 - **Standings, matches, form, zones:** ESPN public API (`site.api.espn.com`)
 - **Match odds:** DraftKings via ESPN (available for EPL, Bundesliga, Serie A, Ligue 1)
-- **Title odds:** Oddschecker (hardcoded snapshot — update in `server/espn.ts` → `TITLE_ODDS`)
+- **Title and relegation chances:** Kalshi prediction markets, read automatically (`server/kalshi.ts`). A chance without a reliable price shows as a dash
 - **News:** ESPN + BBC Sport RSS feed
 - **Competition tracking:** ESPN scoreboard API scanned daily across domestic cups and European tournaments
 
@@ -140,9 +140,9 @@ TTL is still 5 minutes during typical European match hours (10:00–23:00 UTC) a
 └── dist/                # Build output (gitignored)
 ```
 
-## Updating Title Odds
+## Notes that need a person
 
-Title odds are hardcoded in `server/espn.ts` in the `TITLE_ODDS` constant. Update the percentages periodically from Oddschecker or your preferred odds source. Teams below 5% implied probability are filtered out of the title contender highlighting.
+`CONTEXT_NOTES` in `server/espn.ts` holds hand-written notes, such as a point deduction ESPN's table leaves out. Each has a source and an end date. Update or remove a note when the facts change.
 
 ---
 

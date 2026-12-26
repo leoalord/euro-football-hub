@@ -87,10 +87,13 @@ export function tableBefore(after: Row[], results: Match[]): Row[] {
 
 const pointsWon = (scored: number, conceded: number) => (scored > conceded ? 3 : scored === conceded ? 1 : 0);
 
+/** Until each team has played this often, everyone is near every line and there is no race to speak of. */
+const TOO_EARLY = 5;
+
 /** 0 to 1: how close a team is to a line, shrinking as the games run out. */
 function stakeAt(table: Row[], teamId: string, edge: Edge): number {
   const i = table.findIndex(r => r.teamId === teamId);
-  if (i === -1 || table[i].left <= 0) return 0;
+  if (i === -1 || table[i].left <= 0 || table[i].played < TOO_EARLY) return 0;
   const across = i < edge.at ? table[edge.at] : table[edge.at - 1];
   const window = Math.min(edge.window, 2 * table[i].left + 2);
   return edge.weight * clamp(1 - Math.abs(table[i].points - across.points) / window);
@@ -149,7 +152,7 @@ function positionText(table: Row[], match: Match, edges: Edge[]): string | undef
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
 
 /** How a result moved a team against the line it was closest to, in points before and after. */
-function gapReason(match: Match, before: Row[], after: Row[], edges: Edge[]): string | undefined {
+function gapReason(match: Match, before: Row[], after: Row[], edges: Edge[], then: string): string | undefined {
   const moves: { stake: number; text: string }[] = [];
   for (const [team, other] of [[match.homeTeam, match.awayTeam], [match.awayTeam, match.homeTeam]]) {
     const won = pointsWon(team.score ?? 0, other.score ?? 0);
@@ -171,10 +174,10 @@ function gapReason(match: Match, before: Row[], after: Row[], edges: Edge[]): st
         : (is.inside ? ordinal(edge.at + 1) : edge.key === "title" ? "the top" : edge.place);
       const name = team.name;
       const text = is.gap === 0
-        ? `${name} now level on points with ${is.inside ? ordinal(edge.at + 1) : ordinal(edge.at)}, from ${plural(was.gap, "point")} ${is.inside ? "clear" : "behind"}`
+        ? `${name} now level on points with ${is.inside ? ordinal(edge.at + 1) : ordinal(edge.at)}, ${plural(was.gap, "point")} ${is.inside ? "clear" : "behind"} ${then}`
         : is.inside
-          ? `${name} now ${plural(is.gap, "point")} clear of ${line}, ${better ? "up" : "down"} from ${was.gap}`
-          : `${name} now ${plural(is.gap, "point")} off ${line}, ${was.gap} before`;
+          ? `${name} now ${plural(is.gap, "point")} clear of ${line}, ${was.gap} ${then}`
+          : `${name} now ${plural(is.gap, "point")} off ${line}, ${was.gap} ${then}`;
       moves.push({ stake, text });
     }
   }
@@ -243,7 +246,7 @@ function crossing(match: Match, before: Row[], now: Row[], edges: Edge[]): Cross
 }
 
 /** What the leader's result did to the lead, when the same team led before and after. */
-function leadReason(match: Match, before: Row[], now: Row[]): string | undefined {
+function leadReason(match: Match, before: Row[], now: Row[], round: boolean): string | undefined {
   const leader = now[0];
   if (now.length < 2 || !before[0] || before[0].teamId !== leader.teamId || !teamIds(match).includes(leader.teamId)) return undefined;
   const lead = now[0].points - now[1].points;
@@ -252,9 +255,10 @@ function leadReason(match: Match, before: Row[], now: Row[]): string | undefined
   const team = match.homeTeam.id === leader.teamId ? match.homeTeam : match.awayTeam;
   const other = team === match.homeTeam ? match.awayTeam : match.homeTeam;
   const won = pointsWon(team.score ?? 0, other.score ?? 0);
-  if (lead > was && won === 3) return `${team.name}'s lead grew from ${was} to ${plural(lead, "point")}`;
-  if (lead < was && won < 3) return `${team.name}'s lead cut from ${was} to ${plural(lead, "point")}`;
-  if (lead === was) return `${team.name} stayed ${plural(lead, "point")} clear`;
+  const over = round ? " over the round" : "";
+  if (lead > was && won === 3) return `${team.name}'s lead grew from ${was} to ${plural(lead, "point")}${over}`;
+  if (lead < was && won < 3) return `${team.name}'s lead cut from ${was} to ${plural(lead, "point")}${over}`;
+  if (lead === was) return `${team.name} ${round ? "ended the round" : "stayed"} ${plural(lead, "point")} clear`;
   return undefined;
 }
 
@@ -330,6 +334,8 @@ export interface RankInput {
   scheduled: Match[];
   history?: SavedRow[];
   tableReadAt?: number;
+  /** Points taken off, and when. The table given here must not include them. */
+  deductions?: { teamId: string; points: number; on: string }[];
   /** Matches under way: the table may already have one that ended since the match list was read. */
   live?: Match[];
 }
@@ -343,7 +349,7 @@ function drama(match: Match): number {
   return Math.max(late, margin >= 5 ? 1 : margin === 4 ? 0.7 : 0, goals >= 7 ? 0.7 : 0);
 }
 
-export function rankResults({ slug, standings, finished, scheduled = [], live = [], history = [], tableReadAt }: RankInput): Match[] {
+export function rankResults({ slug, standings, finished, scheduled = [], live = [], deductions = [], history = [], tableReadAt }: RankInput): Match[] {
   const edges = raceEdges(standings, slug);
   let after = currentTable(standings);
   // Just after full time ESPN's table may or may not have the result. Until that is settled, no table built
@@ -356,10 +362,17 @@ export function rankResults({ slug, standings, finished, scheduled = [], live = 
     // Each batch is taken out of the table left by the one after it, so no result gets credit for another's
     const counted = batch.filter(settled);
     sure &&= counted.length === batch.length;
-    const tables = { before: tableBefore(after, counted), after };
-    after = tables.before;
+    const before = tableBefore(after, counted);
+    // Points docked later don't change what this batch's matches were played for
+    const start = Math.min(...batch.map(kickoff));
+    const docked = (rows: Row[]) => {
+      const off = (r: Row) => deductions.filter(d => d.teamId === r.teamId && Date.parse(d.on) < start).reduce((n, d) => n + d.points, 0);
+      return rows.map(r => ({ ...r, points: r.points - off(r) })).sort((a, b) => b.points - a.points);
+    };
+    const tables = { before: docked(before), after: docked(after) };
+    after = before;
     // Where a team stands "now" is only true of the newest batch
-    const claims = { sure, newest: i === 0 };
+    const claims = { sure, newest: i === 0, round: batch.length >= standings.length / 4 };
     return batch.map(match => scoreResult(match, tables, edges, claims, standings, history));
   });
 
@@ -373,7 +386,7 @@ export function rankResults({ slug, standings, finished, scheduled = [], live = 
 }
 
 /** `sure` is false when the table may not match the results: nothing is then said about the table. */
-function scoreResult(match: Match, { before, after }: { before: Row[]; after: Row[] }, edges: Edge[], { sure, newest }: { sure: boolean; newest: boolean }, standings: StandingEntry[], history: SavedRow[]) {
+function scoreResult(match: Match, { before, after }: { before: Row[]; after: Row[] }, edges: Edge[], { sure, newest, round }: { sure: boolean; newest: boolean; round: boolean }, standings: StandingEntry[], history: SavedRow[]) {
   if (!hasScore(match)) return { match, score: 0, reason: undefined };
   const { homeTeam, awayTeam } = match;
   const priced = surprise(match);
@@ -403,12 +416,12 @@ function scoreResult(match: Match, { before, after }: { before: Row[]; after: Ro
 
   const late = match.lateGoal && `${match.lateGoal.kind === "winner" ? "Winner" : "Equalizer"} at ${match.lateGoal.clock}`;
   const rivals = sure ? rivalText(before, match, edges, "before") : undefined;
-  const gap = sure && newest ? gapReason(match, before, after, edges) : undefined;
+  const gap = sure && newest ? gapReason(match, before, after, edges, round ? "before the round" : "before") : undefined;
   const reason = [
     optional("surprise", priced?.reason),
     optional("table", crossed?.reason),
     optional("chance", shift && shift.points >= 5 ? shift.reason : undefined),
-    optional("table", sure ? leadReason(match, before, after) : undefined),
+    optional("table", sure ? leadReason(match, before, after, round) : undefined),
     optional("late", late && [late, rivals ?? gap].filter(Boolean).join(". ")),
     optional("rivals", rivals),
     optional("position", gap),
