@@ -70,7 +70,7 @@ export function rankNews(articles: Article[], results: Match[], upcoming: Match[
     // Most of a story's value is gone after a few days
     const fresh = Math.max(0.3, 1 - (now - Date.parse(a.published)) / (7 * DAY));
     // What a ruling does to the table matters more than who played last
-    const ruling = race > 0 && /\b(charges|verdict|docked|deduct)/i.test(a.headline) ? 25 : 0;
+    const ruling = race > 0 && /\b(verdict|docked|deduct)/i.test(a.headline) ? 25 : 0;
     return 10 + ruling * fresh + (25 * result + 20 * race) * fresh * (relevant ? 1 : 0.3);
   };
 

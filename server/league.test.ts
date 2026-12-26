@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { LeagueSlug, StandingEntry } from "@shared/schema";
-import { attachChances, computeInsights, dropStrayZones, markConfirmed, readTimeOf, withDeductions, zoneLabel } from "./espn.ts";
+import { attachChances, computeInsights, dropStrayZones, markConfirmed, parseScoreboardEvents, readTimeOf, withDeductions, zoneLabel } from "./espn.ts";
 import { cached, forget } from "./cache.ts";
 import { parseMarkets } from "./kalshi.ts";
 
@@ -141,4 +141,19 @@ test("a tie made by the deduction goes to goal difference, and derived numbers f
   assert.equal(shown[2].teamName, "Marseille");
   assert.equal(shown[2].ppg, 1.8);
   assert.equal(shown[2].maxPossiblePoints, 27 + 3 * (table[1].gamesRemaining ?? 0));
+});
+
+test("a postponed match has no score, whatever ESPN sends", () => {
+  // Shape of Bromley v Notts County, Nov 14 2026: ESPN marks it Postponed and still says 0-0
+  const event = (description: string) => ({
+    id: "1", date: "2026-11-14T15:00Z",
+    competitions: [{
+      status: { type: { description, state: "post", completed: description === "Full Time" } },
+      competitors: ["home", "away"].map(homeAway => ({ homeAway, score: "0", team: { id: homeAway, displayName: homeAway } })),
+    }],
+  });
+  const scores = (description: string) => parseScoreboardEvents([event(description)], new Map()).map(m => [m.homeTeam.score, m.awayTeam.score])[0];
+  assert.deepEqual(scores("Postponed"), [null, null]);
+  assert.deepEqual(scores("Full Time"), [0, 0]);
+  assert.deepEqual(scores("Abandoned"), [0, 0]); // play had started
 });

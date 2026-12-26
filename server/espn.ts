@@ -118,7 +118,7 @@ export async function fetchStandings(slug: LeagueSlug): Promise<StandingEntry[]>
   }, { shouldCache: (standings) => standings.length > 0 });
 }
 
-function parseScoreboardEvents(events: any[], rankMap: Map<string, number>): Match[] {
+export function parseScoreboardEvents(events: any[], rankMap: Map<string, number>): Match[] {
   const matches: Match[] = [];
 
   for (const event of events) {
@@ -128,6 +128,9 @@ function parseScoreboardEvents(events: any[], rankMap: Map<string, number>): Mat
     const away = competitors.find((c: any) => c.homeAway === "away") || competitors[1];
     const status = comp?.status?.type;
     const odds = extractOdds(comp);
+    // ESPN gives a match that was called off before kickoff a 0-0 score
+    const neverPlayed = /postpon|cancel/i.test(status?.description || "");
+    const score = (side: any) => (side?.score != null && !neverPlayed ? Number(side.score) : null);
 
     const match: Match = {
       id: event.id || "",
@@ -139,7 +142,7 @@ function parseScoreboardEvents(events: any[], rankMap: Map<string, number>): Mat
         name: home?.team?.displayName || home?.team?.name || "",
         abbreviation: home?.team?.abbreviation || "",
         logo: darkLogo(home?.team?.logo),
-        score: home?.score != null ? Number(home.score) : null,
+        score: score(home),
         form: home?.form || undefined,
         rank: rankMap.get(home?.team?.id) || undefined,
       },
@@ -148,7 +151,7 @@ function parseScoreboardEvents(events: any[], rankMap: Map<string, number>): Mat
         name: away?.team?.displayName || away?.team?.name || "",
         abbreviation: away?.team?.abbreviation || "",
         logo: darkLogo(away?.team?.logo),
-        score: away?.score != null ? Number(away.score) : null,
+        score: score(away),
         form: away?.form || undefined,
         rank: rankMap.get(away?.team?.id) || undefined,
       },
