@@ -9,7 +9,7 @@ declare global {
 }
 
 type UsageEvent =
-  | ["league-jump" | "league-page" | "panel-scroll", { league: string }]
+  | ["league-jump" | "league-page" | "panel-scroll" | "panel-open", { league: string }]
   | ["cup-page", { cup: string }]
   | ["news-click", { league: string; site: string }]
   | ["update-source-click", { competition: string; site: string }];

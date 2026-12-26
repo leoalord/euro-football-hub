@@ -92,7 +92,17 @@ export function ChangesNote({ changes }: { changes?: TableChanges }) {
   );
 }
 
-const NoteSign = () => <span className="font-normal" aria-label="see the note under the table">†</span>;
+/** Jumps to the note, which on a phone is a long way below. Not a link: the address bar holds the page. */
+const NoteSign = () => (
+  <button
+    type="button"
+    className="font-normal px-1 -mr-1 hover:text-foreground"
+    aria-label="See the note under the table"
+    onClick={e => e.currentTarget.closest("section, main")?.querySelector("[data-testid=table-note]")?.scrollIntoView({ block: "center" })}
+  >
+    †
+  </button>
+);
 
 function ChanceCell({ chance, kind, confirmed, move, since, noted = false }: {
   chance?: Chance;
@@ -262,7 +272,7 @@ export function TableKey({ league }: { league?: LeagueData }) {
       <p>
         Title and Relegated are chances taken from prices on Kalshi, a prediction market. It is one source, not an
         average yet. Prices include a small margin, so a column can add up to more than it should. An asterisk (*) marks a rough
-        figure from a market with few trades. A dash means there is no price reliable enough to show.
+        figure from a market with few trades. A {"<"} marks an upper limit: nobody is offering to buy, so the real chance may be much lower. A dash means there is no price reliable enough to show.
         {" "}Moves in a chance are shown from 3 percentage points, or 10 for a rough figure.
         {hasPlayoff && " In Germany and France, 16th place goes to a relegation play-off."}
       </p>

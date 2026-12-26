@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { LeagueSlug, StandingEntry } from "@shared/schema";
-import { attachChances, computeInsights, dropStrayZones, markConfirmed, zoneLabel } from "./espn.ts";
+import { attachChances, computeInsights, dropStrayZones, markConfirmed, readTimeOf, zoneLabel } from "./espn.ts";
+import { cached, forget } from "./cache.ts";
 import { parseMarkets } from "./kalshi.ts";
 
 // Captured from ESPN and Kalshi in December 2026
@@ -107,6 +108,19 @@ test("the Marseille note goes away once the table includes the deduction", () =>
   const notes = (points: number) => computeInsights(simple([35, 24], 14).map((t, i) => (i ? { ...t, teamName: "Marseille", wins: 9, draws: 0, points } : t)), "fra.1", new Date("2026-12-25")).notes;
   assert.equal(notes(27)?.[0].column, "points");
   assert.equal(notes(26), undefined);
+  const lead = (points: number) => computeInsights(simple([35, 24], 14).map((t, i) => (i ? { ...t, teamName: "Marseille", wins: 9, draws: 0, points } : t)), "fra.1", new Date("2026-12-25")).title;
+  assert.match(lead(27)!, /by 9 points/);
+  assert.match(lead(26)!, /by 9 points/);
+});
+
+test("a table replaced by a background refresh keeps no read time", async () => {
+  const old = table("eng.1");
+  await cached("standings:eng.1", 60_000, async () => old);
+  assert.ok(readTimeOf(old, "eng.1"));
+  forget("standings:eng.1");
+  await cached("standings:eng.1", 60_000, async () => table("eng.1"));
+  assert.equal(readTimeOf(old, "eng.1"), undefined);
+  forget("standings:eng.1");
 });
 
 test("a European place below a gap is dropped, relegation places stay", () => {

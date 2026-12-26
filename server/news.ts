@@ -13,7 +13,7 @@ const OTHER_COMPETITION = /intercontinental|club world cup|world cup|super cup|s
 /** "Go 11 points clear" stops being true once a later match is played. */
 const TABLE_CLAIM = /points? (clear|ahead|behind|adrift|off)|\bgo(es)? (top|clear|second|third)|moves? (top|clear)|into top/i;
 /** A team tag alone doesn't make a story about the race: police calls and awards carry one too. */
-const ABOUT_FOOTBALL = /title|relegat|race|lead(s|er|ers)?\b|\btop\b|table|points?\b|docked|\bw[io]n(s|ning)?\b|beat|loss|lose|defeat|dr[ae]w|slump|unbeaten|record|injur|out for|sidelined|miss(es)?\b|\bbans?\b|banned|suspen|sack|appoint|boss|coach|manager|charges|verdict|appeal|punish/i;
+const ABOUT_FOOTBALL = /title|relegat|race|lead(s|er|ers)?\b|\btop\b|table|points?\b|docked|\bw[io]n(s|ning)?\b|beat|loss|lose|defeat|dr[ae]w|slump|unbeaten|record|injur|out for|sidelined|miss(es)?\b|\bbans?\b|banned|suspen|sack|appoint|charges|verdict|appeal|punish/i;
 
 const words = (headline: string) => new Set(headline.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").split(/\s+/).filter(w => w.length > 3));
 

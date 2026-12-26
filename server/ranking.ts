@@ -198,7 +198,7 @@ export function surprise(match: Match): Surprise | undefined {
     const pct = Math.max(odds.homePct, odds.awayPct);
     return {
       value: 0.7 * clamp((pct - 55) / 35),
-      reason: pct >= 65 ? `${favorite.name} held to a draw with ${chance(pct)} to win` : undefined,
+      reason: pct >= 65 ? `${favorite.name} held to a draw despite ${chance(pct)} to win` : undefined,
     };
   }
   const winner = homeTeam.score > awayTeam.score ? homeTeam : awayTeam;
@@ -254,7 +254,7 @@ function leadReason(match: Match, before: Row[], now: Row[]): string | undefined
   const won = pointsWon(team.score ?? 0, other.score ?? 0);
   if (lead > was && won === 3) return `${team.name}'s lead grew from ${was} to ${plural(lead, "point")}`;
   if (lead < was && won < 3) return `${team.name}'s lead cut from ${was} to ${plural(lead, "point")}`;
-  if (lead === was) return `${team.name} stay ${plural(lead, "point")} clear`;
+  if (lead === was) return `${team.name} stayed ${plural(lead, "point")} clear`;
   return undefined;
 }
 
@@ -330,6 +330,8 @@ export interface RankInput {
   scheduled: Match[];
   history?: SavedRow[];
   tableReadAt?: number;
+  /** Matches under way: the table may already have one that ended since the match list was read. */
+  live?: Match[];
 }
 
 const hasScore = (m: Match) => m.homeTeam.score != null && m.awayTeam.score != null;
@@ -341,22 +343,24 @@ function drama(match: Match): number {
   return Math.max(late, margin >= 5 ? 1 : margin === 4 ? 0.7 : 0, goals >= 7 ? 0.7 : 0);
 }
 
-export function rankResults({ slug, standings, finished, history = [], tableReadAt }: RankInput): Match[] {
+export function rankResults({ slug, standings, finished, scheduled = [], live = [], history = [], tableReadAt }: RankInput): Match[] {
   const edges = raceEdges(standings, slug);
   let after = currentTable(standings);
   // Just after full time ESPN's table may or may not have the result. Until that is settled, no table built
   // from it can be trusted, for this batch or the ones before it
   const listed = (m: Match) => teamIds(m).every(id => standings.some(t => t.teamId === id));
   const settled = (m: Match) => hasScore(m) && listed(m) && (tableReadAt == null || kickoff(m) + TABLE_LAG <= tableReadAt);
-  let sure = true;
-  const scored = latestBatches(finished, standings.length).flatMap(batch => {
+  const maybeOver = (m: Match) => tableReadAt != null && tableReadAt - kickoff(m) > 1.6 * HOUR && tableReadAt - kickoff(m) < 4 * HOUR;
+  let sure = ![...live, ...scheduled].some(maybeOver);
+  const scored = latestBatches(finished, standings.length).flatMap((batch, i) => {
     // Each batch is taken out of the table left by the one after it, so no result gets credit for another's
     const counted = batch.filter(settled);
     sure &&= counted.length === batch.length;
     const tables = { before: tableBefore(after, counted), after };
     after = tables.before;
-    const known = sure;
-    return batch.map(match => scoreResult(match, tables, edges, known, standings, history));
+    // Where a team stands "now" is only true of the newest batch
+    const claims = { sure, newest: i === 0 };
+    return batch.map(match => scoreResult(match, tables, edges, claims, standings, history));
   });
 
   return scored
@@ -369,7 +373,7 @@ export function rankResults({ slug, standings, finished, history = [], tableRead
 }
 
 /** `sure` is false when the table may not match the results: nothing is then said about the table. */
-function scoreResult(match: Match, { before, after }: { before: Row[]; after: Row[] }, edges: Edge[], sure: boolean, standings: StandingEntry[], history: SavedRow[]) {
+function scoreResult(match: Match, { before, after }: { before: Row[]; after: Row[] }, edges: Edge[], { sure, newest }: { sure: boolean; newest: boolean }, standings: StandingEntry[], history: SavedRow[]) {
   if (!hasScore(match)) return { match, score: 0, reason: undefined };
   const { homeTeam, awayTeam } = match;
   const priced = surprise(match);
@@ -399,7 +403,7 @@ function scoreResult(match: Match, { before, after }: { before: Row[]; after: Ro
 
   const late = match.lateGoal && `${match.lateGoal.kind === "winner" ? "Winner" : "Equalizer"} at ${match.lateGoal.clock}`;
   const rivals = sure ? rivalText(before, match, edges, "before") : undefined;
-  const gap = sure ? gapReason(match, before, after, edges) : undefined;
+  const gap = sure && newest ? gapReason(match, before, after, edges) : undefined;
   const reason = [
     optional("surprise", priced?.reason),
     optional("table", crossed?.reason),

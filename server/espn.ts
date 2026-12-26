@@ -262,7 +262,7 @@ const isRelegationZone = (zone?: string) => /relegation/i.test(zone || "");
 const points = (n: number) => `${n} point${n === 1 ? "" : "s"}`;
 
 // Written by hand, so each one expires: an old note would be false information.
-const CONTEXT_NOTES: { slug: LeagueSlug; until: string; teamName: string; column: "points" | "relegation"; text: string; url: string; applies?: (team: StandingEntry) => boolean }[] = [
+const CONTEXT_NOTES: { slug: LeagueSlug; until: string; teamName: string; column: "points" | "relegation"; text: string; url: string; deducted?: number }[] = [
   {
     slug: "eng.1",
     until: "2027-01-20",
@@ -270,24 +270,38 @@ const CONTEXT_NOTES: { slug: LeagueSlug; until: string; teamName: string; column
     column: "relegation",
     // Read on 25 December 2026: the appeal hearing is over and the decision is due by 20 January
     text: "Manchester City were found guilty of breaking financial rules and have appealed. As of Dec 25 no punishment was set, but a points deduction is possible.",
-    url: "https://www.premierleague.com/en/news/4727779/premier-league-statement-manchester-city-fc",
+    url: "https://www.skysports.com/football/news/13626611/man-city-charges-appeal-hearing-concludes-as-club-awaits-decision-over-premier-league-rule-breaches",
   },
   {
     slug: "fra.1",
     until: "2027-06-30",
     teamName: "Marseille",
     column: "points",
-    text: "Marseille were docked one point on Dec 17 for missing financial targets. ESPN's table, used here, doesn't include it yet.",
+    text: "Marseille were docked one point on Dec 17 for missing financial targets. ESPN's table, used here, still shows the old total. The gaps under The races include the deduction.",
     url: "https://www.espn.com/soccer/story/_/id/50817775/marseille-docked-one-point-financial-watchdog-ruling",
-    applies: team => team.points === team.wins * 3 + team.draws,
+    deducted: 1,
   },
 ];
 
+const activeNotes = (standings: StandingEntry[], slug: LeagueSlug, now: Date) => CONTEXT_NOTES.filter(n =>
+  n.slug === slug && now < new Date(n.until) &&
+  // A deduction's note goes away once the table's points no longer add up to wins and draws alone
+  standings.some(t => t.teamName === n.teamName && (!n.deducted || t.points === t.wins * 3 + t.draws)));
+
+/** The table with point deductions that ESPN hasn't applied. Its order is left alone. */
+function withDeductions(standings: StandingEntry[], slug: LeagueSlug, now = new Date()): StandingEntry[] {
+  const notes = activeNotes(standings, slug, now);
+  return standings.map(t => {
+    const deducted = notes.find(n => n.teamName === t.teamName)?.deducted;
+    return deducted ? { ...t, points: t.points - deducted } : t;
+  });
+}
+
 /** Plain statements read straight off the table. */
-export function computeInsights(standings: StandingEntry[], slug: LeagueSlug, now = new Date()): LeagueInsights {
-  if (standings.length < 2) return {};
-  const notes = CONTEXT_NOTES.filter(n => n.slug === slug && now < new Date(n.until))
-    .filter(n => standings.some(t => t.teamName === n.teamName && (n.applies?.(t) ?? true))).map(({ teamName, column, text, url }) => ({ teamName, column, text, url }));
+export function computeInsights(table: StandingEntry[], slug: LeagueSlug, now = new Date()): LeagueInsights {
+  if (table.length < 2) return {};
+  const standings = withDeductions(table, slug, now);
+  const notes = activeNotes(table, slug, now).map(({ teamName, column, text, url }) => ({ teamName, column, text, url }));
   const insights: LeagueInsights = notes.length > 0 ? { notes } : {};
   const [leader, second] = standings;
 
@@ -427,10 +441,19 @@ async function fetchAllActiveCompetitions(): Promise<Map<string, CompEntry[]>> {
   return teamComps;
 }
 
+/**
+ * The table with the time it was read, taken together: a background refresh can replace the cached table while
+ * the rest of the page is still being built, and an old table must never pass for a new one.
+ */
+export function readTimeOf(standings: StandingEntry[], slug: LeagueSlug): number | undefined {
+  const entry = peekCache<StandingEntry[]>(`standings:${slug}`);
+  return entry?.data === standings ? entry.timestamp : undefined;
+}
+
 async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
   const config = LEAGUES[slug];
-  const [standingsRaw, matches, news, activeComps, kalshiOdds] = await Promise.all([
-    fetchStandings(slug),
+  const [{ standingsRaw, tableReadAt }, matches, news, activeComps, kalshiOdds] = await Promise.all([
+    fetchStandings(slug).then(rows => ({ standingsRaw: rows, tableReadAt: readTimeOf(rows, slug) })),
     fetchLeagueMatches(slug).catch((error): LeagueMatches => {
       console.error(`[ESPN] ${slug} matches unavailable:`, error);
       return { recent: [], live: [], upcoming: [] };
@@ -468,10 +491,11 @@ async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
     history,
     finished: recentMatches,
     scheduled: matches.upcoming.filter(m => !/postponed/i.test(m.status)),
-    tableReadAt: peekCache(`standings:${slug}`)?.timestamp,
+    live: matches.live,
+    tableReadAt: tableReadAt ?? 0, // unknown: nothing is claimed about the table
   };
   const latestResults = rankResults(ranking);
-  const next = rankUpcoming(ranking);
+  const next = rankUpcoming({ ...ranking, standings: withDeductions(standings, slug) });
   const iso = (timestamp?: number) => (timestamp ? new Date(timestamp).toISOString() : undefined);
 
   return {
@@ -488,7 +512,7 @@ async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
     changes: tableChanges(standings, history),
     news: rankNews(news, latestResults, next, standings, slug),
     insights: computeInsights(standings, slug),
-    tableReadAt: standings.length > 0 ? iso(peekCache(`standings:${slug}`)?.timestamp) : undefined,
+    tableReadAt: standings.length > 0 ? iso(tableReadAt) : undefined,
     oddsReadAt: kalshiOdds ? iso(leagueOddsReadAt(slug)) : undefined,
   };
 }

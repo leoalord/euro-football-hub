@@ -65,7 +65,7 @@ test("a slight favorite losing is not a shock, a long shot winning is", () => {
 });
 
 test("a draw counts as a surprise only against a clear favorite", () => {
-  assert.equal(surprise(game(1, 20, [1, 1], [80, 12, 8]))!.reason, "Team 1 held to a draw with an 80% chance to win");
+  assert.equal(surprise(game(1, 20, [1, 1], [80, 12, 8]))!.reason, "Team 1 held to a draw despite an 80% chance to win");
   assert.equal(surprise(game(1, 20, [1, 1], [45, 28, 27]))!.value, 0);
 });
 
@@ -115,11 +115,22 @@ test("when a new round has started, each result is explained by its own table", 
   };
   const reason = (list: Match[], home: string) => list.find(m => m.homeTeam.name === home && m.id !== "new")!.reason?.text;
   assert.equal(reason(next("ger.1", "Borussia Dortmund", "Mainz", [3, 0]), "RB Leipzig"), "Borussia Dortmund lost top spot");
+  // Freiburg were 1 point off the top after their win; after Dortmund's they are 3 off
+  assert.ok(next("ger.1", "Borussia Dortmund", "Mainz", [3, 0]).every(m => m.id === "new" || !/ now /.test(m.reason?.text ?? "")));
   assert.doesNotMatch(reason(next("eng.1", "Aston Villa", "Leeds United", [1, 0]), "Chelsea") ?? "", /moved into/);
   // Two hours after kickoff the table may or may not have the new result, so nothing is said about any table
   const early = next("eng.1", "Coventry City", "Brentford", [0, 1], Date.parse("2027-01-08T21:33Z"));
   assert.ok(early.every(m => !m.reason || ["surprise", "late"].includes(m.reason.kind)));
   assert.ok(early.every(m => !/apart|clear|points/.test(m.reason?.text ?? "")));
+});
+
+test("a match that may have ended since the list was read stops claims about the table", () => {
+  const { standings, finished } = real["eng.1"];
+  const readAt = Date.parse("2027-01-08T21:30Z");
+  const run = (live: Match[]) => rankResults({ slug: "eng.1", standings, finished, live, tableReadAt: readAt }).some(m => m.reason?.kind === "table");
+  assert.equal(run([]), true);
+  assert.equal(run([game(1, 2, [1, 0], undefined, "2027-01-08T19:30Z")]), false);
+  assert.equal(run([game(1, 2, [0, 0], undefined, "2027-01-08T21:00Z")]), true);
 });
 
 test("missing scores and incomplete tables give no claims and don't crash", () => {

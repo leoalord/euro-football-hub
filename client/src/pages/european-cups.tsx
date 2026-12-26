@@ -344,7 +344,7 @@ function StandingRow({ row, compact }: { row: CupStandingRow; compact?: boolean 
       )}
       <span className="text-xs font-semibold tabular-nums text-foreground w-5 text-right">{row.points}</span>
       {row.zone && (
-        <span className={`text-[11px] font-bold px-1 rounded border leading-tight ${zoneBadgeClass(row.zone)}`}>
+        <span className={`text-[11px] font-bold px-1 rounded border leading-tight min-w-[2.75rem] text-center whitespace-nowrap ${zoneBadgeClass(row.zone)}`}>
           {row.zone}
         </span>
       )}

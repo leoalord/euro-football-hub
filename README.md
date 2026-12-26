@@ -106,7 +106,8 @@ To see the numbers, open your Umami dashboard (the address in `UMAMI_URL`), choo
 | `cup-page` | a cup page opens | `cup` |
 | `news-click` | a news link is followed | `league`, `site` |
 | `update-source-click` | a source link in an update is followed | `competition`, `site` |
-| `panel-scroll` | a league's side panel is first scrolled, once per page view | `league` |
+| `panel-scroll` | a league's side panel is first scrolled, once per page view (wide screens) | `league` |
+| `panel-open` | on a phone, a league's fixtures and headlines are opened | `league` |
 
 Details hold only a league or cup name and a link's site, such as `espn.com`. If you add an event in `client/src/lib/analytics.ts`, update the privacy page too.
 

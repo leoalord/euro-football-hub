@@ -1,6 +1,7 @@
 import { useCachedQuery } from "@/hooks/use-cached-query";
 import { HEADLINES, type Article, type DashboardData, type LeagueData, type SiteUpdates } from "@shared/schema";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Link } from "wouter";
 import { ArrowDown, ArrowRight } from "lucide-react";
 import { ChangesNote, COMP_COLORS, LeagueTable, ReadTimes, TableKey } from "@/components/league-table";
@@ -81,11 +82,12 @@ const TOP_PHONE = 2;
 function LeagueSection({ league, updates }: { league: LeagueData; updates?: SiteUpdates }) {
   const { latestResults, nextMatches } = league;
   const news = league.news.slice(0, HEADLINES);
+  const rest = useRef<HTMLParagraphElement>(null);
   const { ref: panel, more, check } = useMoreBelow();
   const [open, setOpen] = useState(false); // phones only: fixtures and headlines wait behind a button
   const extra = open ? "" : "hidden lg:block";
   const scrolled = useRef(false);
-  const countUse = () => {
+  const countScroll = () => {
     if (scrolled.current) return;
     scrolled.current = true;
     track("panel-scroll", { league: league.name });
@@ -128,7 +130,7 @@ function LeagueSection({ league, updates }: { league: LeagueData; updates?: Site
             role="region"
             aria-label={`${league.name} news and matches`}
             tabIndex={0}
-            onScroll={() => { countUse(); check(); }}
+            onScroll={() => { countScroll(); check(); }}
             data-testid={`panel-${league.slug}`}
           >
             {latestResults.length > 0 && (
@@ -144,19 +146,23 @@ function LeagueSection({ league, updates }: { league: LeagueData; updates?: Site
             )}
             {nextMatches.length > 0 && (
               <Block title={nextMatches.some(isLive) ? "Live and next" : "Next matches"} note="Most at stake first" className={extra}>
+                <p ref={rest} tabIndex={-1} className="-mt-1 mb-3 text-xs text-muted-foreground outline-none">
+                  {nextMatches.some(m => m.odds?.homePct != null)
+                    ? "% is the chance to win in 90 minutes, from DraftKings odds. The rest is the draw."
+                    : "Win chances appear once DraftKings has odds."}
+                </p>
                 <MatchList matches={nextMatches} />
               </Block>
             )}
             {news.length > 0 && <Block title="Headlines" className={extra}><News articles={news} league={league.name} /></Block>}
-            <div className={`px-4 py-3 space-y-1 ${extra}`}>
-              <p className="text-xs text-muted-foreground">Win chances come from DraftKings odds before kickoff.</p>
+            <div className={`px-4 py-3 ${extra}`}>
               <ReadTimes league={league} />
             </div>
             {!open && (
               <button
                 type="button"
                 className="lg:hidden w-full px-4 py-3.5 flex items-center justify-center gap-1.5 text-sm font-medium text-foreground"
-                onClick={() => { setOpen(true); countUse(); }}
+                onClick={() => { flushSync(() => setOpen(true)); rest.current?.focus({ preventScroll: true }); track("panel-open", { league: league.name }); }}
               >
                 Next matches and headlines <ArrowDown className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -245,8 +251,9 @@ export default function Dashboard() {
             ))}
 
         <section className="py-8 border-t border-border space-y-4" aria-label="Key">
+          {/* Shown at the same widths as the badges themselves */}
           {BADGES.map(([title, cups]) => (
-            <div key={title} className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+            <div key={title} className="hidden sm:flex lg:hidden xl:flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
               <span className="font-medium text-foreground">{title}</span>
               {cups.map(([code, name]) => (
                 <span key={code} className="flex items-center gap-1.5">
