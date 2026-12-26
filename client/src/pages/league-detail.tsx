@@ -147,7 +147,7 @@ function NewsCard({ article, league }: { article: Article; league: string }) {
             />
           )}
           <div className="flex-1 min-w-0">
-            <h3 className="text-sm font-medium text-foreground group-hover:text-primary transition-colors line-clamp-2 leading-snug">
+            <h3 className="text-sm font-medium text-foreground group-hover:text-primary transition-colors line-clamp-3 sm:line-clamp-2 leading-snug">
               {article.headline}
             </h3>
             <div className="flex items-center gap-2 mt-1">
@@ -268,7 +268,7 @@ export default function LeagueDetail() {
           <TabsContent value="upcoming" className="mt-4">
             {data.nextMatches.length + later.length > 0 ? (
               <>
-                <MatchGroup title="Next round, most at stake first" matches={data.nextMatches} />
+                <MatchGroup title="Next matches, most at stake first" matches={data.nextMatches} />
                 <MatchGroup title="Later" matches={later} />
               </>
             ) : (
@@ -279,7 +279,7 @@ export default function LeagueDetail() {
           <TabsContent value="results" className="mt-4">
             {data.recentMatches.length > 0 ? (
               <>
-                <MatchGroup title="Latest round, biggest first" matches={data.latestResults} />
+                <MatchGroup title="Latest results, biggest first" matches={data.latestResults} />
                 <MatchGroup title="Earlier" matches={earlier} />
               </>
             ) : (

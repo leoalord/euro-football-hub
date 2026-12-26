@@ -374,10 +374,12 @@ export function rankResults({ slug, standings, finished, scheduled = [], live = 
       const off = (r: Row) => deductions.filter(d => d.teamId === r.teamId && Date.parse(d.on) < start).reduce((n, d) => n + d.points, 0);
       return rows.map(r => ({ ...r, points: r.points - off(r) })).sort((a, b) => b.points - a.points);
     };
+    // "Ended the round 8 clear" would argue with a table that has since lost points at the top
+    const dockedSince = deductions.some(d => Date.parse(d.on) >= start && after.slice(0, 2).some(r => r.teamId === d.teamId));
     const tables = { before: docked(before), after: docked(after) };
     after = before;
     // Where a team stands "now" is only true of the newest batch
-    const claims = { sure, newest: i === 0, whole: batch.length * 2 === standings.length };
+    const claims = { sure, newest: i === 0, whole: batch.length * 2 === standings.length, dockedSince };
     return batch.map(match => scoreResult(match, tables, edges, claims, standings, history));
   });
 
@@ -391,7 +393,7 @@ export function rankResults({ slug, standings, finished, scheduled = [], live = 
 }
 
 /** `sure` is false when the table may not match the results: nothing is then said about the table. */
-function scoreResult(match: Match, { before, after }: { before: Row[]; after: Row[] }, edges: Edge[], { sure, newest, whole }: { sure: boolean; newest: boolean; whole: boolean }, standings: StandingEntry[], history: SavedRow[]) {
+function scoreResult(match: Match, { before, after }: { before: Row[]; after: Row[] }, edges: Edge[], { sure, newest, whole, dockedSince }: { sure: boolean; newest: boolean; whole: boolean; dockedSince: boolean }, standings: StandingEntry[], history: SavedRow[]) {
   if (!hasScore(match)) return { match, score: 0, reason: undefined };
   const { homeTeam, awayTeam } = match;
   const priced = surprise(match);
@@ -419,14 +421,16 @@ function scoreResult(match: Match, { before, after }: { before: Row[]; after: Ro
     7 * drama(match) +
     5 * (shift?.size ?? 0);
 
-  const late = match.lateGoal && `${match.lateGoal.kind === "winner" ? "Winner" : "Equalizer"} at ${match.lateGoal.clock}`;
+  // "Winner at 89'" beside a 4-1 score reads like a mistake
+  const runaway = Math.abs(homeTeam.score! - awayTeam.score!) > 1;
+  const late = match.lateGoal && `${match.lateGoal.kind === "equalizer" ? "Equalizer at" : runaway ? "Level until" : "Winner at"} ${match.lateGoal.clock}`;
   const rivals = sure ? rivalText(before, match, edges, "before") : undefined;
   const gap = sure && newest ? gapReason(match, before, after, edges, whole ? "before the round" : "before") : undefined;
   const reason = [
     optional("surprise", priced?.reason),
     optional("table", crossed?.reason),
     optional("chance", shift && shift.points >= 5 ? shift.reason : undefined),
-    optional("table", sure && whole ? leadReason(match, before, after) : undefined),
+    optional("table", sure && whole && !dockedSince ? leadReason(match, before, after) : undefined),
     optional("late", late && [late, rivals ?? gap].filter(Boolean).join(". ")),
     optional("rivals", rivals),
     optional("position", gap),

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { LeagueSlug, StandingEntry } from "@shared/schema";
-import { attachChances, computeInsights, dropStrayZones, markConfirmed, readTimeOf, zoneLabel } from "./espn.ts";
+import { attachChances, computeInsights, dropStrayZones, markConfirmed, readTimeOf, withDeductions, zoneLabel } from "./espn.ts";
 import { cached, forget } from "./cache.ts";
 import { parseMarkets } from "./kalshi.ts";
 
@@ -129,4 +129,16 @@ test("a European place below a gap is dropped, relegation places stay", () => {
   ].map(([zone, gamesRemaining]) => ({ zone, gamesRemaining })) as any[];
   dropStrayZones(rows);
   assert.deepEqual(rows.map(r => r.zone), ["Champions League", "Europa League", undefined, undefined, "Relegation zone"]);
+});
+
+test("a tie made by the deduction goes to goal difference, and derived numbers follow", () => {
+  // Made-up totals: Marseille 28 on ESPN's table, 27 once docked, level with a team that has the better goal difference
+  const table = simple([38, 28, 27, 20], 15).map((t, i) => ({
+    ...t, goalDifference: [20, 11, 12, 0][i], ...(i === 1 ? { teamName: "Marseille", wins: 9, draws: 1 } : {}),
+  }));
+  const shown = withDeductions(table, "fra.1", new Date("2027-01-04"));
+  assert.deepEqual(shown.map(t => [t.points, t.rank]), [[38, 1], [27, 2], [27, 3], [20, 4]]);
+  assert.equal(shown[2].teamName, "Marseille");
+  assert.equal(shown[2].ppg, 1.8);
+  assert.equal(shown[2].maxPossiblePoints, 27 + 3 * (table[1].gamesRemaining ?? 0));
 });

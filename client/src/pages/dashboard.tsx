@@ -101,7 +101,7 @@ function LeagueSection({ league, updates }: { league: LeagueData; updates?: Site
     >
       <div className="flex items-center gap-3 mb-4">
         {league.logo && <img src={league.logo} alt="" className="w-9 h-9 object-contain" crossOrigin="anonymous" />}
-        <h2 id={`${league.slug}-name`} className="font-display text-3xl font-semibold leading-none text-foreground">{league.name}</h2>
+        <h2 id={`${league.slug}-name`} tabIndex={-1} className="outline-none font-display text-3xl font-semibold leading-none text-foreground">{league.name}</h2>
         <Link
           href={`/league/${league.slug}`}
           className="ml-auto flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground whitespace-nowrap"
@@ -164,7 +164,7 @@ function LeagueSection({ league, updates }: { league: LeagueData; updates?: Site
                 className="lg:hidden w-full px-4 py-3.5 flex items-center justify-center gap-1.5 text-sm font-medium text-foreground"
                 onClick={() => { flushSync(() => setOpen(true)); rest.current?.focus({ preventScroll: true }); track("panel-open", { league: league.name }); }}
               >
-                Next matches and headlines <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                {nextMatches.some(isLive) ? "Live now, next matches and headlines" : "Next matches and headlines"} <ArrowDown className="w-4 h-4" aria-hidden="true" />
               </button>
             )}
           </div>
@@ -202,6 +202,7 @@ function LeagueNav({ leagues }: { leagues: LeagueData[] }) {
           onClick={() => {
             track("league-jump", { league: league.name });
             document.getElementById(league.slug)?.scrollIntoView();
+            document.getElementById(`${league.slug}-name`)?.focus({ preventScroll: true }); // so Tab carries on from there
           }}
         >
           {league.name}

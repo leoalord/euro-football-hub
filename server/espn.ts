@@ -293,13 +293,22 @@ const activeNotes = (standings: StandingEntry[], slug: LeagueSlug, now: Date) =>
   standings.some(t => t.teamName === n.teamName && (!n.deducted || t.points === t.wins * 3 + t.draws)));
 
 /** The table with point deductions that ESPN hasn't applied. Zones belong to places, not teams. */
-function withDeductions(standings: StandingEntry[], slug: LeagueSlug, now = new Date()): StandingEntry[] {
+export function withDeductions(standings: StandingEntry[], slug: LeagueSlug, now = new Date()): StandingEntry[] {
   const notes = activeNotes(standings, slug, now);
   if (!notes.some(n => n.deducted)) return standings;
-  return standings
-    .map(t => ({ ...t, points: t.points - (notes.find(n => n.teamName === t.teamName)?.deducted?.points ?? 0) }))
-    .sort((a, b) => b.points - a.points)
-    .map((t, i) => ({ ...t, rank: i + 1, zone: standings[i].zone }));
+  const table = standings
+    .map(t => {
+      const points = t.points - (notes.find(n => n.teamName === t.teamName)?.deducted?.points ?? 0);
+      return {
+        ...t, points, confirmed: undefined,
+        ppg: t.gamesPlayed > 0 ? Math.round((points / t.gamesPlayed) * 100) / 100 : 0,
+        maxPossiblePoints: points + (t.gamesRemaining ?? 0) * 3,
+      };
+    })
+    .sort((a, b) => b.points - a.points || b.goalDifference - a.goalDifference || b.goalsFor - a.goalsFor)
+    .map((t, i) => ({ ...t, rank: i + 1, zone: standings[i].zone, zoneColor: standings[i].zoneColor }));
+  markConfirmed(table, slug);
+  return table;
 }
 
 /** Points won on the pitch, and what was docked when: a result is explained by the points that counted at the time. */
@@ -510,6 +519,9 @@ async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
   const shown = withDeductions(standings, slug);
   const latestResults = rankResults({ ...ranking, ...earnedPoints(standings, slug) });
   const next = rankUpcoming({ ...ranking, standings: shown });
+  // Called off, but due by the end of the next round: listed last so it doesn't just vanish
+  const due = Math.max(0, ...next.map(m => Date.parse(m.date)));
+  const calledOff = matches.upcoming.filter(m => CALLED_OFF.test(m.status) && Date.parse(m.date) <= due);
   const iso = (timestamp?: number) => (timestamp ? new Date(timestamp).toISOString() : undefined);
 
   return {
@@ -522,7 +534,7 @@ async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
     recentMatches,
     upcomingMatches: matches.upcoming,
     latestResults,
-    nextMatches: [...matches.live, ...next],
+    nextMatches: [...matches.live, ...next, ...calledOff],
     changes: tableChanges(shown, history),
     news: rankNews(news, latestResults, next, shown, slug),
     insights: computeInsights(standings, slug),

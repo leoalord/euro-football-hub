@@ -187,7 +187,7 @@ test("points docked later leave older rounds alone and count in newer ones", () 
   const { teamId } = standings.find(t => t.teamName === "Marseille")!;
   const deductions = [{ teamId, points: 1, on: "2026-12-17" }];
   const psg = (list: Match[]) => list.find(m => [m.homeTeam.name, m.awayTeam.name].includes("Paris Saint-Germain"))!.reason?.text;
-  assert.equal(psg(rankResults({ slug: "fra.1", standings, finished, deductions })), "Paris Saint-Germain ended the round 8 points clear");
+  assert.equal(psg(rankResults({ slug: "fra.1", standings, finished, deductions })), undefined); // true then, but it would argue with the 9 in today's table
   // Made-up next round: PSG draw, Marseille win, everyone else draws
   const team = (n: string) => standings.find(t => t.teamName === n)!;
   const play = (h: string, a: string, score: [number, number]): Match => ({
