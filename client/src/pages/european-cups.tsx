@@ -1349,7 +1349,7 @@ export default function EuropeanCups() {
                 {!cups
                   ? [...Array(3)].map((_, i) => <CupCardSkeleton key={i} />)
                   : cups.map(cup => (
-                      <CompetitionOverview key={cup.slug} cup={cup} headline={updates?.updates[cup.slug]?.headline} />
+                      <CompetitionOverview key={cup.slug} cup={cup} headline={updates?.updates?.[cup.slug]?.headline} />
                     ))
                 }
               </div>
