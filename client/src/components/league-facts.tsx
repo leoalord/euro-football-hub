@@ -7,7 +7,7 @@ export function TableNotes({ league }: { league: LeagueData }) {
   return (
     <div className="space-y-1">
       {chances && (
-        <p className="text-xs text-muted-foreground">Chances come from Kalshi prices: {"<"} is an upper limit, * means low trading, so a rough figure.</p>
+        <p className="text-xs text-muted-foreground">Chances come from Kalshi prices: {"<"} is an upper limit, * means low trading, so a rough figure. Blank means under 5%.</p>
       )}
       {league.insights?.notes?.map(note => (
         <p key={note.text} className="text-[13px] leading-snug text-muted-foreground max-w-[80ch]" data-testid="table-note">
