@@ -29,13 +29,13 @@ function siteName(url: string): string {
 const scopeName = (scope: string) => LEAGUES[scope as LeagueSlug]?.name ?? EURO_CUP_CONFIG[scope]?.name ?? scope;
 
 export function hasUpdate(data: SiteUpdates | undefined, scope: string): boolean {
-  return !!(data?.updates[scope] || data?.next[scope]);
+  return !!(data?.updates?.[scope] || data?.next?.[scope]);
 }
 
 /** The latest written update for one competition, with its sources and when the next is due. */
 export function UpdateBody({ data, scope }: { data?: SiteUpdates; scope: string }) {
-  const update = data?.updates[scope];
-  const next = data?.next[scope];
+  const update = data?.updates?.[scope];
+  const next = data?.next?.[scope];
   const due = next && `Next update around ${format(new Date(next), "EEE MMM d, h:mm a")}.`;
   if (!update) return due ? <p className="text-[13px] text-muted-foreground">{due}</p> : null;
   return (

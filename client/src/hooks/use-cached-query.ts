@@ -33,6 +33,7 @@ export function useCachedQuery<TData>(options: {
   queryKey: QueryKey;
   refetchInterval?: number | false;
   staleTime?: number;
+  refetchOnWindowFocus?: boolean;
 }): UseQueryResult<TData, Error> {
   const persisted = useMemo(
     () => readPersisted<TData>(options.queryKey),
@@ -40,9 +41,7 @@ export function useCachedQuery<TData>(options: {
   );
 
   const query = useQuery({
-    queryKey: options.queryKey,
-    refetchInterval: options.refetchInterval,
-    staleTime: options.staleTime,
+    ...options,
     placeholderData: persisted,
   } as UseQueryOptions<TData, Error, TData, QueryKey>);
 

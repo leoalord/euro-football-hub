@@ -12,7 +12,7 @@ import {
 const eventsKey = (espnSlug: string) => `events:${espnSlug}`;
 
 /** Throws if any month can't be read: a partial season would mislabel teams. */
-export async function fetchSeasonEvents(espnSlug: string): Promise<any[]> {
+export async function fetchSeasonEvents(espnSlug: string) {
   return cached(eventsKey(espnSlug), getCacheTTL(), async () => {
     const pages = await Promise.all(
       currentSeasonScoreboardMonths().map(month =>
@@ -24,12 +24,13 @@ export async function fetchSeasonEvents(espnSlug: string): Promise<any[]> {
       if (!event?.id || !event.date || !isInSeason(new Date(event.date))) continue;
       byId.set(event.id, event);
     }
-    return Array.from(byId.values()).sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
-  });
+    const events = Array.from(byId.values()).sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+    return { events, readAt: new Date().toISOString() };
+  }, { waitForRefresh: true });
 }
 
-export function eventsReadAt(espnSlug: string): number | undefined {
-  return peekCache(eventsKey(espnSlug))?.timestamp;
+export function currentSeasonEvents(espnSlug: string, events: any[]): boolean {
+  return peekCache<{ events: any[] }>(eventsKey(espnSlug))?.data.events === events;
 }
 
 export type MatchState = "scheduled" | "live" | "finished" | "off";
@@ -48,6 +49,14 @@ export function matchState(event: any): MatchState {
 export function displayStatus(event: any): string {
   const name = statusType(event).name || "STATUS_SCHEDULED";
   return matchState(event) === "live" && name !== "STATUS_HALFTIME" ? "STATUS_IN_PROGRESS" : name;
+}
+
+export function cupFixture(event: any) {
+  return {
+    date: event.date || "",
+    status: displayStatus(event),
+    timeTbc: event.timeValid === false || event.competitions?.[0]?.timeValid === false || undefined,
+  };
 }
 
 export function eventRound(event: any): string {

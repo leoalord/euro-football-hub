@@ -1,0 +1,279 @@
+/* Each palette has two banner stops, an artwork color and an accessible ink on light surfaces. */
+[data-competition="eng.1"] { --base:#37004d; --end:#7624cb; --flash:#00ffb3; --ink:#68259b; }
+[data-competition="ger.1"] { --base:#a00019; --end:#ef1429; --flash:#ffdbcc; --ink:#bd0b20; }
+[data-competition="ita.1"] { --base:#052976; --end:#0357dc; --flash:#20dcff; --ink:#034ec4; }
+[data-competition="esp.1"] { --base:#a71932; --end:#ff552d; --flash:#ffe254; --ink:#be3c0a; }
+[data-competition="fra.1"] { --base:#081c44; --end:#204789; --flash:#d4ff31; --ink:#194989; }
+[data-competition="uefa.champions"] { --base:#081456; --end:#163cf9; --flash:#64efff; --ink:#2044d1; }
+[data-competition="uefa.europa"] { --base:#2d1820; --end:#b44200; --flash:#ff8500; --ink:#ae4300; }
+[data-competition="uefa.europa.conf"] { --base:#093432; --end:#007852; --flash:#58fe77; --ink:#087641; }
+[data-competition="eng.fa"] { --base:#92042e; --end:#ef1745; --flash:#ffcc89; --ink:#bc0b39; }
+[data-competition="eng.league_cup"] { --base:#004234; --end:#008760; --flash:#eafa41; --ink:#007456; }
+[data-competition="ger.dfb_pokal"] { --base:#124135; --end:#497639; --flash:#f1d776; --ink:#526820; }
+[data-competition="ita.coppa_italia"] { --base:#003953; --end:#007f98; --flash:#55ffca; --ink:#046980; }
+[data-competition="esp.copa_del_rey"] { --base:#650524; --end:#ae1032; --flash:#ffc23d; --ink:#86173a; }
+[data-competition="fra.coupe_de_france"] { --base:#191b63; --end:#423abc; --flash:#ff5670; --ink:#4b3baa; }
+
+[data-competition] {
+  --tone: var(--ink, hsl(var(--primary)));
+  --wash: color-mix(in srgb, var(--tone) 7%, hsl(var(--card)));
+  --line: color-mix(in srgb, var(--tone) 20%, hsl(var(--card)));
+}
+.dark [data-competition] {
+  --tone: color-mix(in srgb, var(--end, #4a93ce) 36%, white);
+}
+.competition-ink { color: var(--tone, hsl(var(--primary))); }
+.competition-tint { background: var(--wash); }
+.competition-bar { background: var(--tone); opacity: .65; }
+.competition-badge {
+  display: inline-block;
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 700;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--wash);
+  color: var(--tone);
+  padding-inline: 4px;
+}
+
+.masthead { background: #111b37; color: white; }
+.masthead > div { height: 58px; gap: 6px; }
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  text-transform: uppercase;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -.025em;
+  white-space: nowrap;
+}
+.wordmark span { transform: skew(-7deg); }
+.wordmark b, .main-link[aria-current] { color: #62f5ce; }
+.main-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #dce3f4;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 0 18px;
+}
+.main-link svg { width: 17px; }
+.main-link:hover, .theme-switch:hover { background: #ffffff14; }
+.main-link[aria-current] { box-shadow: inset 0 -3px currentColor; }
+.theme-switch {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid #ffffff40;
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
+.league-nav {
+  position: relative;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 12px;
+}
+.league-nav::-webkit-scrollbar { display: none; }
+.league-nav a {
+  flex: 1;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  height: 50px;
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+  color: hsl(var(--muted-foreground));
+  border-bottom: 3px solid transparent;
+  padding-top: 3px;
+  outline-offset: -4px;
+}
+.league-nav a[aria-current], .league-nav a:hover {
+  border-color: var(--tone);
+  color: var(--tone);
+  background: linear-gradient(transparent, var(--wash));
+}
+.dark .league-nav img { background: white; border-radius: 5px; padding: 2px; }
+.league-section { padding-top: 18px; scroll-margin-top: 108px; }
+.league-section + .league-section { margin-top: 10px; }
+.competition-banner {
+  display: flex;
+  align-items: center;
+  color: white;
+  gap: 16px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: linear-gradient(105deg, var(--base, #112450) 12%, var(--end, #345f9e) 70%, var(--base, #112450));
+  padding: 14px 24px;
+  min-height: 92px;
+  border-radius: 12px;
+  margin-bottom: 14px;
+}
+.ribbon, .watermark { position: absolute; z-index: -1; pointer-events: none; }
+.ribbon { mask-image: linear-gradient(to right, transparent, black 24%); height: 100%; width: 61%; left: 22%; color: var(--flash); }
+.watermark { width: 215px; height: 215px; right: 11%; opacity: .13; object-fit: contain; filter: brightness(0) invert(1); transform: rotate(-12deg); }
+.competition-logo { width: 60px; height: 60px; object-fit: contain; flex: none; }
+.competition-banner :is(h1, h2) { overflow-wrap: anywhere; font-size: 38px; line-height: 1.04; font-weight: 800; text-transform: uppercase; }
+.country { display: flex; align-items: center; gap: 8px; text-transform: uppercase; font-size: 11px; letter-spacing: .16em; font-weight: 700; }
+.country span { font-size: 16px; line-height: 1.1; }
+.table-toggle {
+  margin-left: auto;
+  background: white;
+  color: var(--base);
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+}
+.table-toggle:hover { background: #edecff; }
+.round { margin-top: 4px; font-size: 13px; font-weight: 500; }
+.compact { border-radius: 0; margin: 0; padding: 14px; min-height: 86px; gap: 10px; }
+.compact .competition-logo { width: 46px; height: 46px; }
+.compact h2 { font-size: 24px; }
+.compact .round { font-size: 12px; }
+.compact .ribbon { left: 54%; opacity: .42; mask-image: linear-gradient(to right, transparent, black 85%); }
+.cup-card:hover { border-color: var(--tone); }
+.cup-card, .standings-panel, .match-panel { box-shadow: 0 2px 5px #111b3708; }
+.standings-panel, .match-panel {
+  border-radius: 12px;
+  border: 1px solid hsl(var(--card-border));
+  background: hsl(var(--card));
+  overflow: hidden;
+}
+/* Keep a compact table beside the feed. Expanded tables use the full row. */
+.league-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "feed" "table" "notes";
+  gap: 12px 20px;
+}
+.league-grid.expanded { grid-template-areas: "table" "notes" "feed"; }
+.standings-panel { grid-area: table; }
+.league-notes { grid-area: notes; }
+.match-panel { grid-area: feed; display: flex; flex-direction: column; min-width: 0; }
+.league-tabs {
+  display: flex;
+  width: 100%;
+  flex-shrink: 0;
+  background: hsl(var(--card));
+  border-bottom: 1px solid hsl(var(--border));
+  border-radius: 0;
+}
+.league-tabs [role="tab"] { flex: 1; padding-inline: 4px; font-size: 13px; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: #ed234c; margin-right: 5px; }
+.league-feed {
+  margin: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  scroll-margin-top: 160px;
+  outline-offset: -2px;
+}
+@media (max-width: 1023px) {
+  .overview-results li:nth-child(n+3) { display: none; }
+}
+.league-feed:not([data-view="overview"]) { max-height: 58dvh; }
+@media (min-width: 1024px) {
+  .league-grid:not(.expanded) {
+    grid-template-areas: "table feed" "notes .";
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  }
+  .league-grid:not(.expanded) .match-panel { contain: size; min-height: 26rem; }
+  .league-grid:not(.expanded) .league-feed { max-height: none; }
+
+  .expanded .league-feed { max-height: 26rem; }
+  .expanded .league-feed > * { max-width: 48rem; margin-inline: auto; }
+}
+.match-block h3 { letter-spacing: -.025em; }
+.match-block.races { background: var(--wash); }
+.score { width: 24px; border-radius: 4px; background: hsl(var(--background)); color: hsl(var(--muted-foreground)); text-align: center; }
+.score-strong { background: var(--wash); color: var(--tone); font-weight: 700; }
+.standings thead { color: var(--tone); background: var(--wash); }
+.standings th { color: var(--tone); font-weight: 700; padding-block: 8px; }
+.standings td:last-child, .standings th:last-child { padding-right: 14px; }
+.standings td:first-child, .standings th:first-child { padding-left: 12px; }
+.standings .points { background: var(--wash); }
+.standings tbody tr:hover { background: var(--wash); }
+.form-strip { display: flex; align-items: center; justify-content: center; gap: 3px; }
+.form-strip span {
+  background: #657186;
+  color: white;
+  border-radius: 50%;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  text-align: center;
+  line-height: 16px;
+  font-size: 10px;
+  font-weight: 700;
+}
+.form-strip [data-result="W"] { background: #078255; }
+.form-strip [data-result="L"] { background: #d03248; }
+.competition-selected, .league-tabs [role="tab"][data-state="active"] { background: var(--base); color: white; }
+@media (max-width: 1023px) {
+  .ribbon { left: 35%; width: 50%; mask-image: linear-gradient(to right, transparent, black 55%); }
+  .league-nav { gap: 2px; }
+  .league-nav a { font-size: 13px; gap: 6px; }
+}
+@media (max-width: 639px) {
+  .masthead > div { height: 52px; padding-inline: 10px; }
+  .wordmark { font-size: clamp(16px, 5.2vw, 22px); gap: 5px; }
+  .wordmark img { width: 25px; }
+  .main-link { font-size: 13px; padding-inline: 7px; }
+  .main-link svg { display: none; }
+  .theme-switch { width: 30px; height: 30px; }
+  .league-section { padding-top: 10px; scroll-margin-top: 110px; }
+  .league-nav { padding-inline: 3px; gap: 0; }
+  .league-nav a {
+    flex-direction: column;
+    height: 58px;
+    padding-inline: 2px;
+    gap: 2px;
+    font-family: "Barlow Condensed", var(--font-sans);
+    font-size: clamp(13px, 3.8vw, 16px);
+    line-height: 1.15;
+  }
+  .league-nav img { width: 20px; }
+  .wordmark { min-width: 0; }
+  .wordmark span { overflow: hidden; text-overflow: ellipsis; padding-inline: 2px; }
+  .competition-banner { border-radius: 10px; padding: 12px; gap: 10px; min-height: 74px; margin-bottom: 10px; }
+  .competition-logo { width: 42px; height: 42px; }
+  .competition-banner :is(h1,h2) { font-size: clamp(22px, 6.8vw, 29px); }
+  .country { font-size: 10px; gap: 5px; }
+  .country span { font-size: 14px; }
+  .ribbon { left: 47%; width: 65%; mask-image: linear-gradient(to right, transparent 36%, black 88%); }
+  .competition-banner:not(.compact):has(h1) .ribbon { opacity: .24; }
+  .watermark { display: none; }
+  .table-toggle { padding: 9px; }
+  .compact { margin: 0; border-radius: 0; }
+  .standings td:last-child, .standings th:last-child { padding-right: 6px; }
+  .standings td:first-child, .standings th:first-child { padding-left: 6px; }
+  .standings td { padding-block: 5px; }
+  .league-tabs [role="tab"] { font-size: 12px; }
+}
+@media (max-width: 365px) {
+  .wordmark img { display: none; }
+  .main-link { padding-inline: 5px; }
+}
+@media (min-width: 1024px) and (max-height: 800px) {
+  .masthead > div { height: 48px; }
+  .league-nav a { height: 42px; }
+  .league-section { padding-top: 10px; scroll-margin-top: 90px; }
+  .league-section .competition-banner { min-height: 64px; padding-block: 8px; margin-bottom: 10px; }
+  .league-section .competition-logo { width: 46px; height: 46px; }
+  .league-section h2 { font-size: 30px; }
+  .standings th { padding-block: 5px; }
+  .standings td { line-height: 19px; }
+}

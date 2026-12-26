@@ -1,51 +1,36 @@
+import { scheduleFixtureChecks } from "@shared/fixture-refresh";
+import { cupFixtures, domesticFixtures, isPlaying, PENDING } from "@shared/fixture-status";
+import { useFixtureClock } from "@/hooks/use-fixture-clock";
+import { TeamCrest } from "@/components/team-crest";
+import { CompetitionBanner } from "@/components/competition-banner";
 import { useCachedQuery } from "@/hooks/use-cached-query";
-import { COMPETITIONS, type Chance, type EuropeanCupData, type CupTie, type CupRound, type CupFavorite, type CupMatch, type CupLeaguePhase, type CupStandingRow, type DomesticCupData, type DomesticCupMatch, type DomesticCupFavorite } from "@shared/schema";
+import { COMPETITIONS, type Chance, type EuropeanCupData, type CupTie, type CupRound, type CupFavorite, type CupMatch, type CupLeaguePhase, type CupStandingRow, type DomesticCupData, type DomesticCupMatch } from "@shared/schema";
 import { Link, useRoute, useLocation } from "wouter";
-import { RefreshCw, Trophy, ArrowLeft, ChevronRight, Clock, Check, Swords, Crown, Minus, Globe, Flag, List, GitBranch } from "lucide-react";
+import { Trophy, ArrowLeft, Clock, Check, Swords, Crown, Minus, Globe, List, GitBranch } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { hasUpdate, UpdateBody, useSiteUpdates } from "@/components/site-update";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { track } from "@/lib/analytics";
-import { ChanceLabel } from "@/components/league-table";
+import { ChanceLabel, FormIndicator } from "@/components/league-table";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
 import { formatDistanceToNow, format, isToday, isTomorrow } from "date-fns";
 import { useState, useRef, useEffect, useCallback } from "react";
 
-// Competition color schemes
-const COMP_THEMES: Record<string, { accent: string; accentBg: string; accentBorder: string; badge: string }> = {
-  UCL: {
-    accent: "text-blue-400",
-    accentBg: "bg-blue-600/15",
-    accentBorder: "border-blue-500/30",
-    badge: "bg-blue-600/20 text-blue-300 border-blue-500/30",
-  },
-  UEL: {
-    accent: "text-orange-400",
-    accentBg: "bg-orange-600/15",
-    accentBorder: "border-orange-500/30",
-    badge: "bg-orange-600/20 text-orange-300 border-orange-500/30",
-  },
-  UECL: {
-    accent: "text-green-400",
-    accentBg: "bg-green-600/15",
-    accentBorder: "border-green-500/30",
-    badge: "bg-green-600/20 text-green-300 border-green-500/30",
-  },
-};
-
-// Format match date
-function seasonSubtitle(seasonLabel: string | undefined, currentRound: string): string {
-  return seasonLabel ? `${seasonLabel} · ${currentRound}` : currentRound;
+function oddsClass(pct: number) {
+  if (pct >= 60) return "bg-green-600/10 dark:bg-green-600/20 text-green-800 dark:text-green-300 border-green-500/30";
+  if (pct <= 30) return "bg-red-600/10 dark:bg-red-600/15 text-red-800 dark:text-red-300 border-red-500/30";
+  return "competition-badge";
 }
 
 function isLeaguePhaseView(cup: EuropeanCupData): boolean {
   return cup.phase !== "knockout" && !!cup.leaguePhase;
 }
 
-function formatMatchDate(dateStr: string): string {
-  const d = new Date(dateStr);
+function formatMatchDate(match: CupMatch | DomesticCupMatch): string {
+  const d = new Date(match.date);
+  if (match.timeTbc) return format(d, "MMM d") + ", time TBC";
   if (isToday(d)) return `Today ${format(d, "h:mm a")}`;
   if (isTomorrow(d)) return `Tomorrow ${format(d, "h:mm a")}`;
   return format(d, "MMM d, h:mm a");
@@ -61,7 +46,7 @@ function getStatusLabel(status: string): { label: string; color: string } {
     case "STATUS_HALFTIME":
     case "STATUS_FIRST_HALF":
     case "STATUS_SECOND_HALF":
-      return { label: "LIVE", color: "text-green-400" };
+      return { label: "LIVE", color: "text-green-800 dark:text-green-400" };
     case "STATUS_SCHEDULED":
       return { label: "", color: "text-muted-foreground" };
     default:
@@ -76,7 +61,7 @@ function getDisplayOdds(tie: CupTie) {
   return { team1: tie.team1AdvanceOdds ?? null, team2: tie.team2AdvanceOdds ?? null };
 }
 
-function TieCard({ tie, theme }: { tie: CupTie; theme: typeof COMP_THEMES["UCL"] }) {
+function TieCard({ tie }: { tie: CupTie }) {
   const isComplete = tie.isComplete;
   const team1Won = tie.winner === tie.team1.id;
   const team2Won = tie.winner === tie.team2.id;
@@ -87,14 +72,14 @@ function TieCard({ tie, theme }: { tie: CupTie; theme: typeof COMP_THEMES["UCL"]
       {/* Team rows */}
       <div className="divide-y divide-border/50">
         {/* Team 1 */}
-        <div className={`flex items-center gap-2 px-3 py-2 ${team1Won ? theme.accentBg : ""} ${!isComplete ? "" : team1Won ? "" : "opacity-50"}`}>
-          <img src={tie.team1.logo} alt="" className="w-5 h-5 object-contain" loading="lazy" crossOrigin="anonymous" />
+        <div className={`flex items-center gap-2 px-3 py-2 ${team1Won ? "competition-tint" : ""} ${!isComplete ? "" : team1Won ? "" : "opacity-50"}`}>
+          <TeamCrest src={tie.team1.logo} className="w-5 h-5 object-contain" />
           <span className={`text-[13px] font-medium flex-1 truncate ${team1Won ? "text-foreground" : "text-foreground/80"}`}>
             {tie.team1.name}
           </span>
           {odds.team1 != null && odds.team1 > 0 && !isComplete && (
             <span className={`text-[11px] font-bold px-1 py-0 rounded border leading-tight ${
-              odds.team1 >= 60 ? "bg-green-600/20 text-green-300 border-green-500/30" : odds.team1 <= 30 ? "bg-red-600/15 text-red-300 border-red-500/30" : theme.badge
+              oddsClass(odds.team1)
             }`}>
               {odds.team1}%
             </span>
@@ -105,17 +90,17 @@ function TieCard({ tie, theme }: { tie: CupTie; theme: typeof COMP_THEMES["UCL"]
               {tie.aggregateScore.split("-")[0]}
             </span>
           )}
-          {team1Won && <Check className="w-3.5 h-3.5 text-green-400 flex-shrink-0" />}
+          {team1Won && <Check className="w-3.5 h-3.5 text-green-800 dark:text-green-400 flex-shrink-0" />}
         </div>
         {/* Team 2 */}
-        <div className={`flex items-center gap-2 px-3 py-2 ${team2Won ? theme.accentBg : ""} ${!isComplete ? "" : team2Won ? "" : "opacity-50"}`}>
-          <img src={tie.team2.logo} alt="" className="w-5 h-5 object-contain" loading="lazy" crossOrigin="anonymous" />
+        <div className={`flex items-center gap-2 px-3 py-2 ${team2Won ? "competition-tint" : ""} ${!isComplete ? "" : team2Won ? "" : "opacity-50"}`}>
+          <TeamCrest src={tie.team2.logo} className="w-5 h-5 object-contain" />
           <span className={`text-[13px] font-medium flex-1 truncate ${team2Won ? "text-foreground" : "text-foreground/80"}`}>
             {tie.team2.name}
           </span>
           {odds.team2 != null && odds.team2 > 0 && !isComplete && (
             <span className={`text-[11px] font-bold px-1 py-0 rounded border leading-tight ${
-              odds.team2 >= 60 ? "bg-green-600/20 text-green-300 border-green-500/30" : odds.team2 <= 30 ? "bg-red-600/15 text-red-300 border-red-500/30" : theme.badge
+              oddsClass(odds.team2)
             }`}>
               {odds.team2}%
             </span>
@@ -125,7 +110,7 @@ function TieCard({ tie, theme }: { tie: CupTie; theme: typeof COMP_THEMES["UCL"]
               {tie.aggregateScore.split("-")[1]}
             </span>
           )}
-          {team2Won && <Check className="w-3.5 h-3.5 text-green-400 flex-shrink-0" />}
+          {team2Won && <Check className="w-3.5 h-3.5 text-green-800 dark:text-green-400 flex-shrink-0" />}
         </div>
       </div>
 
@@ -142,7 +127,17 @@ function TieCard({ tie, theme }: { tie: CupTie; theme: typeof COMP_THEMES["UCL"]
   );
 }
 
+function PendingMatch({ match }: { match: CupMatch | DomesticCupMatch }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 py-1.5 text-xs text-muted-foreground">
+      <span className="flex-1 text-foreground">{match.homeTeam.name} vs {match.awayTeam.name}</span>
+      <span>{PENDING}</span>
+    </div>
+  );
+}
+
 function MatchLine({ match, index }: { match: CupMatch; index: number }) {
+  if (match.status === PENDING) return <PendingMatch match={match} />;
   const status = getStatusLabel(match.status);
   const isScheduled = match.status === "STATUS_SCHEDULED";
 
@@ -153,7 +148,7 @@ function MatchLine({ match, index }: { match: CupMatch; index: number }) {
         <>
           <span className="text-muted-foreground flex-1">{match.homeTeam.abbreviation} vs {match.awayTeam.abbreviation}</span>
           <Clock className="w-2.5 h-2.5 text-muted-foreground" />
-          <span className="text-muted-foreground">{formatMatchDate(match.date)}</span>
+          <span className="text-muted-foreground">{formatMatchDate(match)}</span>
         </>
       ) : (
         <>
@@ -173,12 +168,12 @@ function MatchLine({ match, index }: { match: CupMatch; index: number }) {
 }
 
 // ---- Round Section ----
-function RoundSection({ round, theme }: { round: CupRound; theme: typeof COMP_THEMES["UCL"] }) {
+function RoundSection({ round }: { round: CupRound }) {
   if (round.ties.length === 0) {
     return (
       <div className="mb-6">
         <div className="flex items-center gap-2 mb-3">
-          <h3 className={`text-[13px] font-medium ${theme.accent}`}>{round.name}</h3>
+          <h3 className="text-[13px] font-medium competition-ink">{round.name}</h3>
           <span className="text-xs text-muted-foreground italic">Upcoming</span>
         </div>
         <div className="border border-dashed border-border/40 rounded-lg px-4 py-6 text-center">
@@ -194,9 +189,9 @@ function RoundSection({ round, theme }: { round: CupRound; theme: typeof COMP_TH
   return (
     <div className="mb-6">
       <div className="flex items-center gap-2 mb-3">
-        <h3 className={`text-[13px] font-medium ${theme.accent}`}>{round.name}</h3>
+        <h3 className="text-[13px] font-medium competition-ink">{round.name}</h3>
         {round.isCurrent && (
-          <Badge className={`text-[11px] px-1.5 py-0 ${theme.badge}`}>Current</Badge>
+          <Badge className="text-[11px] px-1.5 py-0 competition-badge">Current</Badge>
         )}
         <span className="text-xs text-muted-foreground">
           {completeTies.length}/{round.ties.length} decided
@@ -204,8 +199,8 @@ function RoundSection({ round, theme }: { round: CupRound; theme: typeof COMP_TH
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {/* Active ties first, then completed */}
-        {activeTies.map((tie, i) => <TieCard key={`active-${i}`} tie={tie} theme={theme} />)}
-        {completeTies.map((tie, i) => <TieCard key={`done-${i}`} tie={tie} theme={theme} />)}
+        {activeTies.map((tie, i) => <TieCard key={`active-${i}`} tie={tie} />)}
+        {completeTies.map((tie, i) => <TieCard key={`done-${i}`} tie={tie} />)}
       </div>
     </div>
   );
@@ -214,7 +209,7 @@ function RoundSection({ round, theme }: { round: CupRound; theme: typeof COMP_TH
 const kalshiNote = (shown: { chance?: Chance }[]) => (shown.some(f => f.chance?.thin) ? "via Kalshi, * low trading" : "via Kalshi");
 
 // ---- Tournament Favorites ----
-function FavoritesPanel({ favorites, theme, shortName }: { favorites: CupFavorite[]; theme: typeof COMP_THEMES["UCL"]; shortName: string }) {
+function FavoritesPanel({ favorites, shortName }: { favorites: CupFavorite[]; shortName: string }) {
   const activeFavs = favorites.filter(f => !f.isEliminated && f.chance);
   const eliminatedFavs = favorites.filter(f => f.isEliminated);
 
@@ -222,7 +217,7 @@ function FavoritesPanel({ favorites, theme, shortName }: { favorites: CupFavorit
     <Card className="bg-card border-card-border overflow-hidden">
       <div className="px-4 py-3 border-b border-border">
         <div className="flex items-center gap-2">
-          <Crown className={`w-3.5 h-3.5 ${theme.accent}`} />
+          <Crown className="w-3.5 h-3.5 competition-ink" />
           <span className="text-[13px] font-medium text-muted-foreground">Win {shortName}</span>
           <span className="text-xs text-muted-foreground ml-auto">{kalshiNote(activeFavs)}</span>
         </div>
@@ -232,12 +227,12 @@ function FavoritesPanel({ favorites, theme, shortName }: { favorites: CupFavorit
           <div key={fav.team.id} className="flex items-center gap-2 px-4 py-2">
             <span className="text-xs text-muted-foreground tabular-nums w-4">{i + 1}</span>
             {fav.team.logo && (
-              <img src={fav.team.logo} alt="" className="w-4 h-4 object-contain" loading="lazy" crossOrigin="anonymous" />
+              <TeamCrest src={fav.team.logo} className="w-4 h-4 object-contain" />
             )}
             <span className="text-[13px] font-medium text-foreground flex-1 truncate">{fav.team.name}</span>
             <div className="flex items-center gap-1.5">
-              <div className={`h-1.5 rounded-full ${theme.accentBg.replace("/15", "/40")}`} style={{ width: `${Math.max(fav.chance!.pct * 1.5, 2)}px` }} />
-              <span className={`text-[13px] font-semibold tabular-nums ${theme.accent}`}><ChanceLabel chance={fav.chance!} /></span>
+              <div className="h-1.5 rounded-full competition-bar" style={{ width: `${Math.max(fav.chance!.pct * 1.5, 2)}px` }} />
+              <span className="text-[13px] font-semibold tabular-nums competition-ink"><ChanceLabel chance={fav.chance!} /></span>
             </div>
           </div>
         ))}
@@ -259,14 +254,15 @@ function FavoritesPanel({ favorites, theme, shortName }: { favorites: CupFavorit
 }
 
 function zoneBadgeClass(zone?: string): string {
-  if (zone === "Top 8" || zone === "R16") return "bg-blue-600/20 text-blue-300 border-blue-500/30";
-  if (zone === "9-24" || zone === "Playoff") return "bg-amber-600/20 text-amber-300 border-amber-500/30";
+  if (zone === "Top 8" || zone === "R16") return "competition-badge";
+  if (zone === "9-24" || zone === "Playoff") return "bg-amber-600/20 text-amber-800 dark:text-amber-300 border-amber-500/30";
   return "bg-muted/40 text-muted-foreground border-border";
 }
 
 function LeaguePhaseMatchRow({ match }: { match: CupMatch }) {
+  if (match.status === PENDING) return <PendingMatch match={match} />;
   const isScheduled = match.status === "STATUS_SCHEDULED";
-  const isLive = match.status.includes("PROGRESS") || match.status.includes("HALF");
+  const isLive = isPlaying(match);
   const status = getStatusLabel(match.status);
 
   return (
@@ -274,7 +270,7 @@ function LeaguePhaseMatchRow({ match }: { match: CupMatch }) {
       isLive ? "bg-green-500/5 border border-green-500/20" : "bg-muted/10"
     }`}>
       {match.homeTeam.logo && (
-        <img src={match.homeTeam.logo} alt="" className="w-3.5 h-3.5 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
+        <TeamCrest src={match.homeTeam.logo} className="w-3.5 h-3.5 object-contain flex-shrink-0" />
       )}
       <span className="truncate text-foreground/80">{match.homeTeam.abbreviation || match.homeTeam.name}</span>
       <span className="text-muted-foreground mx-0.5 flex-shrink-0 tabular-nums">
@@ -285,14 +281,14 @@ function LeaguePhaseMatchRow({ match }: { match: CupMatch }) {
         )}
       </span>
       {match.awayTeam.logo && (
-        <img src={match.awayTeam.logo} alt="" className="w-3.5 h-3.5 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
+        <TeamCrest src={match.awayTeam.logo} className="w-3.5 h-3.5 object-contain flex-shrink-0" />
       )}
       <span className="truncate text-foreground/80">{match.awayTeam.abbreviation || match.awayTeam.name}</span>
       <div className="flex-1" />
       {isLive ? (
-        <span className="text-[11px] font-medium text-green-400">LIVE</span>
+        <span className="text-[11px] font-medium text-green-800 dark:text-green-400">LIVE</span>
       ) : isScheduled ? (
-        <span className="text-[11px] text-muted-foreground">{formatMatchDate(match.date)}</span>
+        <span className="text-[11px] text-muted-foreground">{formatMatchDate(match)}</span>
       ) : (
         <span className={`text-[11px] ${status.color}`}>{status.label || "FT"}</span>
       )}
@@ -300,7 +296,7 @@ function LeaguePhaseMatchRow({ match }: { match: CupMatch }) {
   );
 }
 
-function LeagueTablePreview({ phase, theme, limit = 8 }: { phase: CupLeaguePhase; theme: typeof COMP_THEMES["UCL"]; limit?: number }) {
+function LeagueTablePreview({ phase, limit = 8 }: { phase: CupLeaguePhase; limit?: number }) {
   const table = phase.tables[0];
   if (!table || table.standings.length === 0) return null;
   const rows = table.standings.slice(0, limit);
@@ -309,7 +305,7 @@ function LeagueTablePreview({ phase, theme, limit = 8 }: { phase: CupLeaguePhase
   return (
     <div>
       <div className="flex items-center gap-2 mb-2">
-        <Trophy className={`w-3.5 h-3.5 ${theme.accent}`} />
+        <Trophy className="w-3.5 h-3.5 competition-ink" />
         <span className="text-[13px] font-medium text-muted-foreground">{phase.label}</span>
         {phase.tables.length > 1 && (
           <span className="text-xs text-muted-foreground">{phase.tables.length} groups</span>
@@ -329,14 +325,21 @@ function LeagueTablePreview({ phase, theme, limit = 8 }: { phase: CupLeaguePhase
 
 function StandingRow({ row, compact }: { row: CupStandingRow; compact?: boolean }) {
   return (
-    <div className="flex items-center gap-2 py-1 px-1">
+    <div className="flex items-center gap-1 sm:gap-2 py-1 px-1">
       <span className="text-xs text-muted-foreground tabular-nums w-4 text-right">{row.rank}</span>
       {row.team.logo && (
-        <img src={row.team.logo} alt="" className="w-3.5 h-3.5 object-contain" loading="lazy" crossOrigin="anonymous" />
+        <TeamCrest src={row.team.logo} className="w-3.5 h-3.5 object-contain" />
       )}
-      <span className={`text-xs text-foreground/80 flex-1 truncate ${compact ? "" : "text-[13px]"}`}>
-        {row.team.name}
-      </span>
+      <div className="min-w-0 flex-1 flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+        <span className={`text-foreground/80 sm:flex-1 truncate ${compact ? "text-xs" : "text-[13px]"}`} title={row.team.name}>
+          {row.team.name}
+        </span>
+        {!compact && (
+          <div className="w-fit sm:w-28 sm:shrink-0">
+            <FormIndicator form={row.recentForm} />
+          </div>
+        )}
+      </div>
       {!compact && (
         <>
           <span className="text-xs text-muted-foreground tabular-nums w-5 text-center">{row.gamesPlayed}</span>
@@ -346,32 +349,33 @@ function StandingRow({ row, compact }: { row: CupStandingRow; compact?: boolean 
         </>
       )}
       <span className="text-xs font-semibold tabular-nums text-foreground w-5 text-right">{row.points}</span>
-      {row.zone && (
-        <span className={`text-[11px] font-bold px-1 rounded border leading-tight min-w-[2.75rem] text-center whitespace-nowrap ${zoneBadgeClass(row.zone)}`}>
+      {row.zone ? (
+        <span className={`text-[11px] font-bold px-1 rounded border leading-tight w-12 text-center whitespace-nowrap ${zoneBadgeClass(row.zone)}`}>
           {row.zone}
         </span>
-      )}
+      ) : !compact && <span className="w-12" />}
     </div>
   );
 }
 
-function LeaguePhaseTables({ phase, theme }: { phase: CupLeaguePhase; theme: typeof COMP_THEMES["UCL"] }) {
+function LeaguePhaseTables({ phase }: { phase: CupLeaguePhase }) {
   return (
     <div className="space-y-4">
       {phase.tables.map((table) => (
         <Card key={table.name} className="bg-card border-card-border overflow-hidden">
           <div className="px-4 py-3 border-b border-border">
             <div className="flex items-center gap-2">
-              <Trophy className={`w-3.5 h-3.5 ${theme.accent}`} />
+              <Trophy className="w-3.5 h-3.5 competition-ink" />
               <span className="text-[13px] font-medium text-muted-foreground">{table.name}</span>
             </div>
-            <div className="flex items-center gap-2 mt-2 text-[11px] text-muted-foreground">
+            <div className="flex items-center gap-1 sm:gap-2 mt-2 text-[11px] text-muted-foreground">
               <span className="w-4" />
               <span className="flex-1">Team</span>
+              <span className="hidden sm:block w-28 text-center" title="Newest match on the right">Last 5</span>
               <span className="w-5 text-center">GP</span>
               <span className="w-6 text-center">GD</span>
               <span className="w-5 text-right">Pts</span>
-              <span className="w-10" />
+              <span className="w-12" />
             </div>
           </div>
           <div className="px-3 py-1 divide-y divide-border/40">
@@ -379,6 +383,9 @@ function LeaguePhaseTables({ phase, theme }: { phase: CupLeaguePhase; theme: typ
               <StandingRow key={row.team.id || row.rank} row={row} />
             ))}
           </div>
+          <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
+            Last five matches in this phase, newest on the right.
+          </p>
         </Card>
       ))}
     </div>
@@ -387,7 +394,6 @@ function LeaguePhaseTables({ phase, theme }: { phase: CupLeaguePhase; theme: typ
 
 // ---- Competition Card (overview mode) ----
 function CompetitionOverview({ cup, headline }: { cup: EuropeanCupData; headline?: string }) {
-  const theme = COMP_THEMES[cup.shortName] || COMP_THEMES.UCL;
   const currentRound = cup.rounds.find(r => r.isCurrent);
   const activeTies = currentRound?.ties.filter(t => !t.isComplete) || [];
   const completedTies = currentRound?.ties.filter(t => t.isComplete) || [];
@@ -396,23 +402,9 @@ function CompetitionOverview({ cup, headline }: { cup: EuropeanCupData; headline
   const phase = cup.leaguePhase;
 
   return (
-    <Card className="bg-card border-card-border overflow-hidden" data-testid={`cup-card-${cup.slug}`}>
-      {/* Header */}
-      <Link href={`/cup/${encodeURIComponent(cup.slug)}`}>
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border hover:bg-accent/50 transition-colors cursor-pointer group">
-          <div className="flex items-center gap-3">
-            {cup.logo ? (
-              <img src={cup.logo} alt={cup.name} className="w-6 h-6 object-contain" loading="lazy" crossOrigin="anonymous" />
-            ) : (
-              <span className="text-xl">{cup.slug === "uefa.champions" ? "⭐" : cup.slug === "uefa.europa" ? "🟠" : "🟢"}</span>
-            )}
-            <div>
-              <h2 className="font-semibold text-[15px] text-foreground">{cup.name}</h2>
-              <p className="text-[13px] text-muted-foreground">{seasonSubtitle(cup.seasonLabel, cup.currentRound)}</p>
-            </div>
-          </div>
-          <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:text-foreground transition-colors" />
-        </div>
+    <Card data-competition={cup.slug} className="cup-card overflow-hidden" data-testid={`cup-card-${cup.slug}`}>
+      <Link href={`/cup/${encodeURIComponent(cup.slug)}`} className="block">
+        <CompetitionBanner competition={cup} />
       </Link>
 
       {headline && (
@@ -424,11 +416,11 @@ function CompetitionOverview({ cup, headline }: { cup: EuropeanCupData; headline
 
       {showLeague && phase && (
         <div className="px-4 py-3 border-b border-border">
-          <LeagueTablePreview phase={phase} theme={theme} limit={8} />
+          <LeagueTablePreview phase={phase} limit={8} />
           {phase.upcomingMatches.length > 0 && (
             <div className="mt-3">
               <div className="flex items-center gap-2 mb-2">
-                <Clock className={`w-3.5 h-3.5 ${theme.accent}`} />
+                <Clock className="w-3.5 h-3.5 competition-ink" />
                 <span className="text-[13px] font-medium text-muted-foreground">Upcoming</span>
               </div>
               <div className="space-y-1.5">
@@ -458,7 +450,7 @@ function CompetitionOverview({ cup, headline }: { cup: EuropeanCupData; headline
       {!showLeague && currentRound && (
         <div className="px-4 py-3 border-b border-border">
           <div className="flex items-center gap-2 mb-2">
-            <Swords className={`w-3.5 h-3.5 ${theme.accent}`} />
+            <Swords className="w-3.5 h-3.5 competition-ink" />
             <span className="text-[13px] font-medium text-muted-foreground">{currentRound.name}</span>
             <span className="text-xs text-muted-foreground ml-auto">
               {completedTies.length}/{currentRound.ties.length} decided
@@ -467,10 +459,10 @@ function CompetitionOverview({ cup, headline }: { cup: EuropeanCupData; headline
           <div className="space-y-1.5">
             {/* Show active ties first */}
             {activeTies.map((tie, i) => (
-              <TieRow key={`active-${i}`} tie={tie} theme={theme} />
+              <TieRow key={`active-${i}`} tie={tie} />
             ))}
             {completedTies.map((tie, i) => (
-              <TieRow key={`done-${i}`} tie={tie} theme={theme} />
+              <TieRow key={`done-${i}`} tie={tie} />
             ))}
           </div>
         </div>
@@ -480,7 +472,7 @@ function CompetitionOverview({ cup, headline }: { cup: EuropeanCupData; headline
       {topFavs.length > 0 && (
         <div className="px-4 py-3">
           <div className="flex items-center gap-2 mb-2">
-            <Crown className={`w-3.5 h-3.5 ${theme.accent}`} />
+            <Crown className="w-3.5 h-3.5 competition-ink" />
             <span className="text-[13px] font-medium text-muted-foreground">Favorites</span>
             <span className="text-xs text-muted-foreground ml-auto">{kalshiNote(topFavs)}</span>
           </div>
@@ -489,10 +481,10 @@ function CompetitionOverview({ cup, headline }: { cup: EuropeanCupData; headline
               <div key={fav.team.id} className="flex items-center gap-2">
                 <span className="text-xs text-muted-foreground tabular-nums w-3">{i + 1}</span>
                 {fav.team.logo && (
-                  <img src={fav.team.logo} alt="" className="w-3.5 h-3.5 object-contain" loading="lazy" crossOrigin="anonymous" />
+                  <TeamCrest src={fav.team.logo} className="w-3.5 h-3.5 object-contain" />
                 )}
                 <span className="text-xs text-foreground/80 flex-1 truncate">{fav.team.name}</span>
-                <span className={`text-xs font-semibold tabular-nums ${theme.accent}`}><ChanceLabel chance={fav.chance!} /></span>
+                <span className="text-xs font-semibold tabular-nums competition-ink"><ChanceLabel chance={fav.chance!} /></span>
               </div>
             ))}
           </div>
@@ -503,10 +495,10 @@ function CompetitionOverview({ cup, headline }: { cup: EuropeanCupData; headline
 }
 
 // Compact tie row for overview
-function TieRow({ tie, theme }: { tie: CupTie; theme: typeof COMP_THEMES["UCL"] }) {
+function TieRow({ tie }: { tie: CupTie }) {
   const team1Won = tie.winner === tie.team1.id;
   const team2Won = tie.winner === tie.team2.id;
-  const isLive = tie.matches.some(m => m.status.includes("PROGRESS") || m.status.includes("HALF"));
+  const isLive = tie.matches.some(isPlaying);
 
   // Find next scheduled match for upcoming info
   const nextMatch = tie.matches.find(m => m.status === "STATUS_SCHEDULED");
@@ -514,13 +506,13 @@ function TieRow({ tie, theme }: { tie: CupTie; theme: typeof COMP_THEMES["UCL"] 
   return (
     <div className={`flex items-center gap-1.5 py-1.5 px-2 rounded text-[13px] ${tie.isComplete ? "bg-muted/20" : isLive ? "bg-green-500/5 border border-green-500/20" : "bg-muted/10"}`}>
       {/* Team 1 */}
-      <img src={tie.team1.logo} alt="" className="w-3.5 h-3.5 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
+      <TeamCrest src={tie.team1.logo} className="w-3.5 h-3.5 object-contain flex-shrink-0" />
       <span className={`truncate ${team1Won ? "font-semibold text-foreground" : tie.isComplete && !team1Won ? "text-muted-foreground line-through" : "text-foreground/80"}`}>
         {tie.team1.abbreviation}
       </span>
       {(() => { const odds = getDisplayOdds(tie); return odds.team1 != null && odds.team1 > 0 && !tie.isComplete ? (
         <span className={`text-[11px] font-bold px-0.5 rounded border leading-tight ${
-          odds.team1 >= 60 ? "bg-green-600/20 text-green-300 border-green-500/30" : odds.team1 <= 30 ? "bg-red-600/15 text-red-300 border-red-500/30" : theme.badge
+          oddsClass(odds.team1)
         }`}>{odds.team1}%</span>
       ) : null; })()}
 
@@ -534,13 +526,13 @@ function TieRow({ tie, theme }: { tie: CupTie; theme: typeof COMP_THEMES["UCL"] 
       </span>
 
       {/* Team 2 */}
-      <img src={tie.team2.logo} alt="" className="w-3.5 h-3.5 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
+      <TeamCrest src={tie.team2.logo} className="w-3.5 h-3.5 object-contain flex-shrink-0" />
       <span className={`truncate ${team2Won ? "font-semibold text-foreground" : tie.isComplete && !team2Won ? "text-muted-foreground line-through" : "text-foreground/80"}`}>
         {tie.team2.abbreviation}
       </span>
       {(() => { const odds = getDisplayOdds(tie); return odds.team2 != null && odds.team2 > 0 && !tie.isComplete ? (
         <span className={`text-[11px] font-bold px-0.5 rounded border leading-tight ${
-          odds.team2 >= 60 ? "bg-green-600/20 text-green-300 border-green-500/30" : odds.team2 <= 30 ? "bg-red-600/15 text-red-300 border-red-500/30" : theme.badge
+          oddsClass(odds.team2)
         }`}>{odds.team2}%</span>
       ) : null; })()}
 
@@ -550,16 +542,18 @@ function TieRow({ tie, theme }: { tie: CupTie; theme: typeof COMP_THEMES["UCL"] 
       {tie.isComplete ? (
         <Check className="w-3 h-3 text-green-500/60 flex-shrink-0" />
       ) : isLive ? (
-        <span className="text-[11px] font-medium text-green-400">LIVE</span>
+        <span className="text-[11px] font-medium text-green-800 dark:text-green-400">LIVE</span>
+      ) : tie.matches.some(match => match.status === PENDING) ? (
+        <span className="text-xs text-muted-foreground">{PENDING}</span>
       ) : nextMatch ? (
-        <span className="text-[11px] text-muted-foreground">{formatMatchDate(nextMatch.date)}</span>
+        <span className="text-[11px] text-muted-foreground">{formatMatchDate(nextMatch)}</span>
       ) : null}
     </div>
   );
 }
 
 // ---- Bracket Tie Card (compact for bracket view) ----
-function BracketTieCard({ tie, theme, isCompact }: { tie: CupTie; theme: typeof COMP_THEMES["UCL"]; isCompact?: boolean }) {
+function BracketTieCard({ tie, isCompact }: { tie: CupTie; isCompact?: boolean }) {
   const team1Won = tie.winner === tie.team1.id;
   const team2Won = tie.winner === tie.team2.id;
   const odds = getDisplayOdds(tie);
@@ -570,15 +564,15 @@ function BracketTieCard({ tie, theme, isCompact }: { tie: CupTie; theme: typeof 
     }`} style={{ minWidth: isCompact ? 160 : 180 }}>
       {/* Team 1 */}
       <div className={`flex items-center gap-1.5 px-2 py-1.5 ${
-        team1Won ? theme.accentBg : ""
+        team1Won ? "competition-tint" : ""
       } ${!tie.isComplete ? "" : team1Won ? "" : "opacity-40"}`}>
-        <img src={tie.team1.logo} alt="" className="w-4 h-4 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
+        <TeamCrest src={tie.team1.logo} className="w-4 h-4 object-contain flex-shrink-0" />
         <span className={`text-xs font-medium flex-1 truncate ${
           team1Won ? "text-foreground" : "text-foreground/80"
         }`}>{tie.team1.abbreviation}</span>
         {odds.team1 != null && odds.team1 > 0 && !tie.isComplete && (
           <span className={`text-[11px] font-bold px-0.5 rounded border leading-tight ${
-            odds.team1 >= 60 ? "bg-green-600/20 text-green-300 border-green-500/30" : odds.team1 <= 30 ? "bg-red-600/15 text-red-300 border-red-500/30" : theme.badge
+            oddsClass(odds.team1)
           }`}>{odds.team1}%</span>
         )}
         {tie.aggregateScore && (
@@ -586,21 +580,21 @@ function BracketTieCard({ tie, theme, isCompact }: { tie: CupTie; theme: typeof 
             team1Won ? "text-foreground" : "text-muted-foreground"
           }`}>{tie.aggregateScore.split("-")[0]}</span>
         )}
-        {team1Won && <Check className="w-3 h-3 text-green-400 flex-shrink-0" />}
+        {team1Won && <Check className="w-3 h-3 text-green-800 dark:text-green-400 flex-shrink-0" />}
       </div>
       {/* Divider */}
       <div className="border-t border-border/30" />
       {/* Team 2 */}
       <div className={`flex items-center gap-1.5 px-2 py-1.5 ${
-        team2Won ? theme.accentBg : ""
+        team2Won ? "competition-tint" : ""
       } ${!tie.isComplete ? "" : team2Won ? "" : "opacity-40"}`}>
-        <img src={tie.team2.logo} alt="" className="w-4 h-4 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
+        <TeamCrest src={tie.team2.logo} className="w-4 h-4 object-contain flex-shrink-0" />
         <span className={`text-xs font-medium flex-1 truncate ${
           team2Won ? "text-foreground" : "text-foreground/80"
         }`}>{tie.team2.abbreviation}</span>
         {odds.team2 != null && odds.team2 > 0 && !tie.isComplete && (
           <span className={`text-[11px] font-bold px-0.5 rounded border leading-tight ${
-            odds.team2 >= 60 ? "bg-green-600/20 text-green-300 border-green-500/30" : odds.team2 <= 30 ? "bg-red-600/15 text-red-300 border-red-500/30" : theme.badge
+            oddsClass(odds.team2)
           }`}>{odds.team2}%</span>
         )}
         {tie.aggregateScore && (
@@ -608,7 +602,7 @@ function BracketTieCard({ tie, theme, isCompact }: { tie: CupTie; theme: typeof 
             team2Won ? "text-foreground" : "text-muted-foreground"
           }`}>{tie.aggregateScore.split("-")[1]}</span>
         )}
-        {team2Won && <Check className="w-3 h-3 text-green-400 flex-shrink-0" />}
+        {team2Won && <Check className="w-3 h-3 text-green-800 dark:text-green-400 flex-shrink-0" />}
       </div>
     </div>
   );
@@ -632,7 +626,7 @@ function BracketTBDSlot() {
 }
 
 // ---- Bracket View (horizontal tournament tree) ----
-function BracketView({ cup, theme }: { cup: EuropeanCupData; theme: typeof COMP_THEMES["UCL"] }) {
+function BracketView({ cup }: { cup: EuropeanCupData }) {
   const bracketRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const [svgSize, setSvgSize] = useState({ width: 0, height: 0 });
@@ -766,9 +760,9 @@ function BracketView({ cup, theme }: { cup: EuropeanCupData; theme: typeof COMP_
             >
               {/* Round header */}
               <div className="mb-3 text-center">
-                <h4 className={`text-xs font-medium ${theme.accent}`}>{round.name}</h4>
+                <h4 className="text-xs font-medium competition-ink">{round.name}</h4>
                 {round.isCurrent && (
-                  <Badge className={`text-[11px] px-1 py-0 mt-0.5 ${theme.badge}`}>Current</Badge>
+                  <Badge className="text-[11px] px-1 py-0 mt-0.5 competition-badge">Current</Badge>
                 )}
               </div>
               {/* Ties */}
@@ -776,7 +770,7 @@ function BracketView({ cup, theme }: { cup: EuropeanCupData; theme: typeof COMP_
                 {tiesWithPlaceholders.map((tie, tieIdx) => (
                   <div key={tieIdx} data-bracket-tie={tieIdx} className="flex items-center justify-center">
                     {tie ? (
-                      <BracketTieCard tie={tie} theme={theme} />
+                      <BracketTieCard tie={tie} />
                     ) : (
                       <BracketTBDSlot />
                     )}
@@ -795,8 +789,8 @@ function BracketView({ cup, theme }: { cup: EuropeanCupData; theme: typeof COMP_
             return (
               <div key={round.name} className="mb-4">
                 <div className="flex items-center gap-2 mb-2">
-                  <h4 className={`text-[13px] font-medium ${theme.accent}`}>{round.name}</h4>
-                  {round.isCurrent && <Badge className={`text-[11px] px-1 py-0 ${theme.badge}`}>Current</Badge>}
+                  <h4 className="text-[13px] font-medium competition-ink">{round.name}</h4>
+                  {round.isCurrent && <Badge className="text-[11px] px-1 py-0 competition-badge">Current</Badge>}
                 </div>
                 <div className="border border-dashed border-border/30 rounded-lg px-4 py-4 text-center">
                   <p className="text-xs text-muted-foreground">Draw not yet confirmed</p>
@@ -807,15 +801,15 @@ function BracketView({ cup, theme }: { cup: EuropeanCupData; theme: typeof COMP_
           return (
             <div key={round.name} className="mb-4">
               <div className="flex items-center gap-2 mb-2">
-                <h4 className={`text-[13px] font-medium ${theme.accent}`}>{round.name}</h4>
-                {round.isCurrent && <Badge className={`text-[11px] px-1 py-0 ${theme.badge}`}>Current</Badge>}
+                <h4 className="text-[13px] font-medium competition-ink">{round.name}</h4>
+                {round.isCurrent && <Badge className="text-[11px] px-1 py-0 competition-badge">Current</Badge>}
                 <span className="text-xs text-muted-foreground">
                   {round.ties.filter(t => t.isComplete).length}/{round.ties.length} decided
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {round.ties.map((tie, i) => (
-                  <BracketTieCard key={i} tie={tie} theme={theme} isCompact />
+                  <BracketTieCard key={i} tie={tie} isCompact />
                 ))}
               </div>
             </div>
@@ -828,7 +822,6 @@ function BracketView({ cup, theme }: { cup: EuropeanCupData; theme: typeof COMP_
 
 // ---- Competition Detail Page ----
 function CompetitionDetail({ cup }: { cup: EuropeanCupData }) {
-  const theme = COMP_THEMES[cup.shortName] || COMP_THEMES.UCL;
   const [viewMode, setViewMode] = useState<"list" | "bracket">("list");
   const showLeague = isLeaguePhaseView(cup);
   const phase = cup.leaguePhase;
@@ -839,7 +832,7 @@ function CompetitionDetail({ cup }: { cup: EuropeanCupData }) {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div className="lg:col-span-2 space-y-4">
             {phase.tables.length > 0 ? (
-              <LeaguePhaseTables phase={phase} theme={theme} />
+              <LeaguePhaseTables phase={phase} />
             ) : (
               <Card className="bg-card border-card-border px-4 py-6 text-center">
                 <p className="text-[13px] text-muted-foreground">
@@ -851,7 +844,7 @@ function CompetitionDetail({ cup }: { cup: EuropeanCupData }) {
               <Card className="bg-card border-card-border overflow-hidden">
                 <div className="px-4 py-3 border-b border-border">
                   <div className="flex items-center gap-2">
-                    <Clock className={`w-3.5 h-3.5 ${theme.accent}`} />
+                    <Clock className="w-3.5 h-3.5 competition-ink" />
                     <span className="text-[13px] font-medium text-muted-foreground">Upcoming</span>
                   </div>
                 </div>
@@ -879,7 +872,7 @@ function CompetitionDetail({ cup }: { cup: EuropeanCupData }) {
             )}
           </div>
           <div>
-            <FavoritesPanel favorites={cup.favorites} theme={theme} shortName={cup.shortName} />
+            <FavoritesPanel favorites={cup.favorites} shortName={cup.shortName} />
           </div>
         </div>
       </div>
@@ -894,8 +887,9 @@ function CompetitionDetail({ cup }: { cup: EuropeanCupData }) {
           <button
             onClick={() => setViewMode("list")}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-[13px] font-medium transition-colors ${
-              viewMode === "list" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+              viewMode === "list" ? "competition-selected shadow-sm" : "text-muted-foreground hover:text-foreground"
             }`}
+            aria-pressed={viewMode === "list"}
             data-testid="view-toggle-list"
           >
             <List className="w-3.5 h-3.5" />
@@ -904,8 +898,9 @@ function CompetitionDetail({ cup }: { cup: EuropeanCupData }) {
           <button
             onClick={() => setViewMode("bracket")}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-[13px] font-medium transition-colors ${
-              viewMode === "bracket" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+              viewMode === "bracket" ? "competition-selected shadow-sm" : "text-muted-foreground hover:text-foreground"
             }`}
+            aria-pressed={viewMode === "bracket"}
             data-testid="view-toggle-bracket"
           >
             <GitBranch className="w-3.5 h-3.5" />
@@ -916,9 +911,9 @@ function CompetitionDetail({ cup }: { cup: EuropeanCupData }) {
 
       {viewMode === "bracket" ? (
         <div className="space-y-4">
-          <BracketView cup={cup} theme={theme} />
+          <BracketView cup={cup} />
           {/* Favorites panel below bracket */}
-          <FavoritesPanel favorites={cup.favorites} theme={theme} shortName={cup.shortName} />
+          <FavoritesPanel favorites={cup.favorites} shortName={cup.shortName} />
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -930,13 +925,13 @@ function CompetitionDetail({ cup }: { cup: EuropeanCupData }) {
               </div>
             )}
             {cup.rounds.map((round) => (
-              <RoundSection key={round.name} round={round} theme={theme} />
+              <RoundSection key={round.name} round={round} />
             ))}
           </div>
 
           {/* Right: Tournament Favorites */}
           <div>
-            <FavoritesPanel favorites={cup.favorites} theme={theme} shortName={cup.shortName} />
+            <FavoritesPanel favorites={cup.favorites} shortName={cup.shortName} />
           </div>
         </div>
       )}
@@ -951,14 +946,7 @@ function DomesticCupDetail({ cup }: { cup: DomesticCupData }) {
 
   return (
     <div>
-      {/* Header */}
-      <div className="flex items-center gap-3 mb-6">
-        <img src={cup.logo} alt={cup.name} className="w-10 h-10 object-contain" loading="lazy" crossOrigin="anonymous" />
-        <div>
-          <h2 className="text-lg font-bold text-foreground">{cup.name}</h2>
-          <p className="text-[13px] text-muted-foreground">{seasonSubtitle(cup.seasonLabel, cup.currentRound)} {cup.countryFlag}</p>
-        </div>
-      </div>
+      <CompetitionBanner competition={cup} detail />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left: Matches */}
@@ -968,7 +956,7 @@ function DomesticCupDetail({ cup }: { cup: DomesticCupData }) {
             <Card className="bg-card border-card-border overflow-hidden">
               <div className="px-4 py-3 border-b border-border">
                 <div className="flex items-center gap-2">
-                  <Clock className="w-3.5 h-3.5 text-amber-400" />
+                  <Clock className="w-3.5 h-3.5 competition-ink" />
                   <span className="text-[13px] font-medium text-muted-foreground">Upcoming — {cup.currentRound}</span>
                   {cup.upcomingMatches.some(m => m.odds?.homePct != null) && (
                     <span className="text-xs text-muted-foreground ml-auto">win chance in 90 minutes, via DraftKings</span>
@@ -1011,7 +999,7 @@ function DomesticCupDetail({ cup }: { cup: DomesticCupData }) {
             <Card className="bg-card border-card-border overflow-hidden">
               <div className="px-4 py-3 border-b border-border">
                 <div className="flex items-center gap-2">
-                  <Crown className="w-3.5 h-3.5 text-amber-400" />
+                  <Crown className="w-3.5 h-3.5 competition-ink" />
                   <span className="text-[13px] font-medium text-muted-foreground">Win {cup.shortName}</span>
                   <span className="text-xs text-muted-foreground ml-auto">{kalshiNote(activeFavs)}</span>
                 </div>
@@ -1021,12 +1009,12 @@ function DomesticCupDetail({ cup }: { cup: DomesticCupData }) {
                   <div key={fav.teamName} className="flex items-center gap-2 px-4 py-2">
                     <span className="text-xs text-muted-foreground tabular-nums w-4">{i + 1}</span>
                     {fav.teamLogo && (
-                      <img src={fav.teamLogo} alt="" className="w-4 h-4 object-contain" loading="lazy" crossOrigin="anonymous" />
+                      <TeamCrest src={fav.teamLogo} className="w-4 h-4 object-contain" />
                     )}
                     <span className="text-[13px] font-medium text-foreground flex-1 truncate">{fav.teamName}</span>
                     <div className="flex items-center gap-1.5">
-                      <div className="h-1.5 rounded-full bg-amber-500/30" style={{ width: `${Math.max(fav.chance!.pct * 1.5, 2)}px` }} />
-                      <span className="text-[13px] font-semibold tabular-nums text-amber-400"><ChanceLabel chance={fav.chance!} /></span>
+                      <div className="h-1.5 rounded-full competition-bar" style={{ width: `${Math.max(fav.chance!.pct * 1.5, 2)}px` }} />
+                      <span className="text-[13px] font-semibold tabular-nums competition-ink"><ChanceLabel chance={fav.chance!} /></span>
                     </div>
                   </div>
                 ))}
@@ -1070,8 +1058,9 @@ function DomesticCupDetail({ cup }: { cup: DomesticCupData }) {
 
 // Expanded match row for detail view
 function DomesticMatchDetailRow({ match }: { match: DomesticCupMatch }) {
+  if (match.status === PENDING) return <PendingMatch match={match} />;
   const isScheduled = match.status === "STATUS_SCHEDULED";
-  const isLive = match.status.includes("PROGRESS") || match.status.includes("HALF");
+  const isLive = isPlaying(match);
   const isPenalties = match.statusText.toLowerCase().includes("penalties");
   const hasOdds = match.odds?.homePct != null && match.odds?.awayPct != null;
 
@@ -1087,13 +1076,11 @@ function DomesticMatchDetailRow({ match }: { match: DomesticCupMatch }) {
         </span>
         {hasOdds && isScheduled && match.odds!.homePct! > 0 && (
           <span className={`text-[11px] font-bold px-1 py-0.5 rounded border leading-tight flex-shrink-0 ${
-            match.odds!.homePct! >= 60 ? "bg-green-600/20 text-green-300 border-green-500/30" :
-            match.odds!.homePct! <= 30 ? "bg-red-600/15 text-red-300 border-red-500/30" :
-            "bg-amber-600/20 text-amber-300 border-amber-500/30"
+            oddsClass(match.odds!.homePct!)
           }`}>{match.odds!.homePct}%</span>
         )}
         {match.homeTeam.logo && (
-          <img src={match.homeTeam.logo} alt="" className="w-6 h-6 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
+          <TeamCrest src={match.homeTeam.logo} className="w-6 h-6 object-contain flex-shrink-0" />
         )}
       </div>
 
@@ -1102,7 +1089,7 @@ function DomesticMatchDetailRow({ match }: { match: DomesticCupMatch }) {
         {isScheduled ? (
           <>
             <span className="text-[13px] text-muted-foreground">vs</span>
-            <span className="text-[11px] text-muted-foreground">{formatMatchDate(match.date)}</span>
+            <span className="text-[11px] text-muted-foreground">{formatMatchDate(match)}</span>
           </>
         ) : (
           <>
@@ -1113,7 +1100,7 @@ function DomesticMatchDetailRow({ match }: { match: DomesticCupMatch }) {
               <span className="text-[11px] text-muted-foreground">({match.homeTeam.penaltyScore} - {match.awayTeam.penaltyScore} pens)</span>
             )}
             <span className={`text-[11px] ${
-              isLive ? "text-green-400 font-medium" : "text-muted-foreground"
+              isLive ? "text-green-800 dark:text-green-400 font-medium" : "text-muted-foreground"
             }`}>{isLive ? "LIVE" : isPenalties ? "FT (pens)" : "FT"}</span>
           </>
         )}
@@ -1122,13 +1109,11 @@ function DomesticMatchDetailRow({ match }: { match: DomesticCupMatch }) {
       {/* Away team */}
       <div className="flex items-center gap-2 flex-1 min-w-0">
         {match.awayTeam.logo && (
-          <img src={match.awayTeam.logo} alt="" className="w-6 h-6 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
+          <TeamCrest src={match.awayTeam.logo} className="w-6 h-6 object-contain flex-shrink-0" />
         )}
         {hasOdds && isScheduled && match.odds!.awayPct! > 0 && (
           <span className={`text-[11px] font-bold px-1 py-0.5 rounded border leading-tight flex-shrink-0 ${
-            match.odds!.awayPct! >= 60 ? "bg-green-600/20 text-green-300 border-green-500/30" :
-            match.odds!.awayPct! <= 30 ? "bg-red-600/15 text-red-300 border-red-500/30" :
-            "bg-amber-600/20 text-amber-300 border-amber-500/30"
+            oddsClass(match.odds!.awayPct!)
           }`}>{match.odds!.awayPct}%</span>
         )}
         <span className={`text-[15px] truncate ${
@@ -1171,27 +1156,15 @@ function CupCardSkeleton() {
 
 // ---- Domestic Cup Card ----
 function DomesticCupCard({ cup }: { cup: DomesticCupData }) {
-  const allMatches = [...cup.recentResults, ...cup.upcomingMatches];
-
   return (
-    <Card className="bg-card border-card-border overflow-hidden hover:border-amber-500/30 transition-colors" data-testid={`cup-card-${cup.slug}`}>
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border hover:bg-accent/50 transition-colors group">
-        <div className="flex items-center gap-3">
-          <img src={cup.logo} alt={cup.name} className="w-6 h-6 object-contain" loading="lazy" crossOrigin="anonymous" />
-          <div>
-            <h2 className="font-semibold text-[15px] text-foreground">{cup.name}</h2>
-            <p className="text-[13px] text-muted-foreground">{seasonSubtitle(cup.seasonLabel, cup.currentRound)} {cup.countryFlag}</p>
-          </div>
-        </div>
-        <ChevronRight className="w-4 h-4 text-muted-foreground group-hover:text-foreground transition-colors" />
-      </div>
+    <Card data-competition={cup.slug} className="cup-card h-full overflow-hidden" data-testid={`cup-card-${cup.slug}`}>
+      <CompetitionBanner competition={cup} />
 
       {/* Upcoming matches */}
       {cup.upcomingMatches.length > 0 && (
         <div className="px-4 py-3 border-b border-border">
           <div className="flex items-center gap-2 mb-2">
-            <Clock className="w-3.5 h-3.5 text-amber-400" />
+            <Clock className="w-3.5 h-3.5 competition-ink" />
             <span className="text-[13px] font-medium text-muted-foreground">Upcoming</span>
           </div>
           <div className="space-y-1.5">
@@ -1224,7 +1197,7 @@ function DomesticCupCard({ cup }: { cup: DomesticCupData }) {
       {cup.favorites && cup.favorites.length > 0 && (
         <div className="px-4 py-3">
           <div className="flex items-center gap-2 mb-2">
-            <Crown className="w-3.5 h-3.5 text-amber-400" />
+            <Crown className="w-3.5 h-3.5 competition-ink" />
             <span className="text-[13px] font-medium text-muted-foreground">Win {cup.shortName}</span>
             <span className="text-xs text-muted-foreground ml-auto">{kalshiNote(cup.favorites.filter(f => !f.isEliminated && f.chance).slice(0, 5))}</span>
           </div>
@@ -1233,17 +1206,17 @@ function DomesticCupCard({ cup }: { cup: DomesticCupData }) {
               <div key={fav.teamName} className="flex items-center gap-2">
                 <span className="text-xs text-muted-foreground tabular-nums w-3">{i + 1}</span>
                 {fav.teamLogo && (
-                  <img src={fav.teamLogo} alt="" className="w-3.5 h-3.5 object-contain" loading="lazy" crossOrigin="anonymous" />
+                  <TeamCrest src={fav.teamLogo} className="w-3.5 h-3.5 object-contain" />
                 )}
                 <span className="text-xs text-foreground/80 flex-1 truncate">{fav.teamName}</span>
-                <span className="text-xs font-semibold tabular-nums text-amber-400"><ChanceLabel chance={fav.chance!} /></span>
+                <span className="text-xs font-semibold tabular-nums competition-ink"><ChanceLabel chance={fav.chance!} /></span>
               </div>
             ))}
           </div>
         </div>
       )}
 
-      {allMatches.length === 0 && !cup.favorites?.length && (
+      {!cup.recentResults.length && !cup.upcomingMatches.length && !cup.favorites?.length && (
         <div className="px-4 py-6 text-center">
           <p className="text-[13px] text-muted-foreground">No current matches</p>
         </div>
@@ -1254,8 +1227,9 @@ function DomesticCupCard({ cup }: { cup: DomesticCupData }) {
 
 // Domestic cup match row — shows match odds when available
 function DomesticMatchRow({ match }: { match: DomesticCupMatch }) {
+  if (match.status === PENDING) return <PendingMatch match={match} />;
   const isScheduled = match.status === "STATUS_SCHEDULED";
-  const isLive = match.status.includes("PROGRESS") || match.status.includes("HALF");
+  const isLive = isPlaying(match);
   const isPenalties = match.statusText.toLowerCase().includes("penalties");
   const hasOdds = isScheduled && match.odds?.homePct != null && match.odds?.awayPct != null;
 
@@ -1265,7 +1239,7 @@ function DomesticMatchRow({ match }: { match: DomesticCupMatch }) {
     }`}>
       {/* Home team */}
       {match.homeTeam.logo && (
-        <img src={match.homeTeam.logo} alt="" className="w-3.5 h-3.5 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
+        <TeamCrest src={match.homeTeam.logo} className="w-3.5 h-3.5 object-contain flex-shrink-0" />
       )}
       <span className={`truncate ${
         match.homeTeam.winner ? "font-semibold text-foreground" : 
@@ -1275,9 +1249,7 @@ function DomesticMatchRow({ match }: { match: DomesticCupMatch }) {
       </span>
       {hasOdds && match.odds!.homePct! > 0 && (
         <span className={`text-[11px] font-bold px-0.5 rounded border leading-tight ${
-          match.odds!.homePct! >= 60 ? "bg-green-600/20 text-green-300 border-green-500/30" :
-          match.odds!.homePct! <= 30 ? "bg-red-600/15 text-red-300 border-red-500/30" :
-          "bg-amber-600/20 text-amber-300 border-amber-500/30"
+          oddsClass(match.odds!.homePct!)
         }`}>{match.odds!.homePct}%</span>
       )}
 
@@ -1292,7 +1264,7 @@ function DomesticMatchRow({ match }: { match: DomesticCupMatch }) {
 
       {/* Away team */}
       {match.awayTeam.logo && (
-        <img src={match.awayTeam.logo} alt="" className="w-3.5 h-3.5 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
+        <TeamCrest src={match.awayTeam.logo} className="w-3.5 h-3.5 object-contain flex-shrink-0" />
       )}
       <span className={`truncate ${
         match.awayTeam.winner ? "font-semibold text-foreground" : 
@@ -1302,9 +1274,7 @@ function DomesticMatchRow({ match }: { match: DomesticCupMatch }) {
       </span>
       {hasOdds && match.odds!.awayPct! > 0 && (
         <span className={`text-[11px] font-bold px-0.5 rounded border leading-tight ${
-          match.odds!.awayPct! >= 60 ? "bg-green-600/20 text-green-300 border-green-500/30" :
-          match.odds!.awayPct! <= 30 ? "bg-red-600/15 text-red-300 border-red-500/30" :
-          "bg-amber-600/20 text-amber-300 border-amber-500/30"
+          oddsClass(match.odds!.awayPct!)
         }`}>{match.odds!.awayPct}%</span>
       )}
 
@@ -1312,9 +1282,9 @@ function DomesticMatchRow({ match }: { match: DomesticCupMatch }) {
 
       {/* Status */}
       {isLive ? (
-        <span className="text-[11px] font-medium text-green-400">LIVE</span>
+        <span className="text-[11px] font-medium text-green-800 dark:text-green-400">LIVE</span>
       ) : isScheduled ? (
-        <span className="text-[11px] text-muted-foreground">{formatMatchDate(match.date)}</span>
+        <span className="text-[11px] text-muted-foreground">{formatMatchDate(match)}</span>
       ) : isPenalties ? (
         <span className="text-[11px] text-muted-foreground">Pens</span>
       ) : (
@@ -1331,18 +1301,37 @@ export default function EuropeanCups() {
   const [routeMatch, routeParams] = useRoute("/cup/:slug");
   const selectedCup = routeMatch ? decodeURIComponent(routeParams!.slug) : null;
 
-  const { data: cups, error, isFetching } = useCachedQuery<EuropeanCupData[]>({
+  const { data: cupData, error, refetch: refetchEurope } = useCachedQuery<EuropeanCupData[]>({
     queryKey: ["/api/european-cups"],
     refetchInterval,
     staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
 
-  const { data: domesticCups } = useCachedQuery<DomesticCupData[]>({
+  const { data: domesticData, refetch: refetchDomestic } = useCachedQuery<DomesticCupData[]>({
     queryKey: ["/api/domestic-cups"],
     refetchInterval,
     staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
 
+  useEffect(() => {
+    if (!cupData) return;
+    const matches = cupData.flatMap(cup => [
+      ...(cup.leaguePhase?.upcomingMatches ?? []),
+      ...(cup.leaguePhase?.recentMatches ?? []),
+      ...cup.rounds.flatMap(round => round.ties.flatMap(tie => tie.matches)),
+    ]);
+    return scheduleFixtureChecks(matches, () => void refetchEurope());
+  }, [cupData, refetchEurope]);
+  useEffect(() => {
+    if (!domesticData) return;
+    return scheduleFixtureChecks(domesticData.flatMap(cup => [...cup.upcomingMatches, ...cup.recentResults]), () => void refetchDomestic());
+  }, [domesticData, refetchDomestic]);
+
+  const now = useFixtureClock();
+  const cups = cupData?.map(cup => cupFixtures(cup, now));
+  const domesticCups = domesticData?.map(cup => domesticFixtures(cup, now));
   const updates = useSiteUpdates();
   const activeCup = selectedCup ? cups?.find(c => c.slug === selectedCup) : null;
   const activeDomesticCup = selectedCup ? domesticCups?.find(c => c.slug === selectedCup) : null;
@@ -1357,7 +1346,7 @@ export default function EuropeanCups() {
     <div className="min-h-screen bg-background">
       <SiteHeader active="cups" status={oldestRead > 0 ? `Fixtures read ${formatDistanceToNow(oldestRead, { addSuffix: true })}` : undefined} />
 
-      <main className="max-w-7xl mx-auto px-4 py-6">
+      <main data-competition={selectedCup ?? undefined} className="max-w-7xl mx-auto px-3 sm:px-4 py-5">
         {error && !cups && (
           <div className="text-center py-12">
             <p className="text-destructive text-[15px]">Failed to load data. Retrying...</p>
@@ -1375,17 +1364,7 @@ export default function EuropeanCups() {
               <ArrowLeft className="w-3.5 h-3.5" />
               Back to all competitions
             </button>
-            <div className="flex items-center gap-3 mb-6">
-              {activeCup.logo ? (
-                <img src={activeCup.logo} alt={activeCup.name} className="w-8 h-8 object-contain" loading="lazy" crossOrigin="anonymous" />
-              ) : (
-                <span className="text-2xl">{activeCup.slug === "uefa.champions" ? "⭐" : activeCup.slug === "uefa.europa" ? "🟠" : "🟢"}</span>
-              )}
-              <div>
-                <h2 className="text-lg font-bold text-foreground">{activeCup.name}</h2>
-                <p className="text-[13px] text-muted-foreground">{seasonSubtitle(activeCup.seasonLabel, activeCup.currentRound)}</p>
-              </div>
-            </div>
+            <CompetitionBanner competition={activeCup} detail />
             {hasUpdate(updates, activeCup.slug) && (
               <section className="max-w-5xl mx-auto mb-6">
                 <h3 className="text-[15px] font-semibold text-foreground mb-2.5">Latest update</h3>
@@ -1408,17 +1387,18 @@ export default function EuropeanCups() {
           </div>
         ) : (
           <div className="space-y-8">
+            <h1 className="sr-only">Cup competitions</h1>
             {/* European Cups Section */}
             <section>
               <div className="flex items-center gap-2 mb-4">
-                <Globe className="w-4 h-4 text-blue-400" />
-                <h2 className="font-display text-2xl font-semibold leading-none text-foreground">European cups</h2>
+                <Globe className="w-4 h-4 text-primary" />
+                <h2 className="font-display text-3xl font-bold uppercase leading-none text-foreground">European cups</h2>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {!cups
                   ? [...Array(3)].map((_, i) => <CupCardSkeleton key={i} />)
                   : cups.map(cup => (
-                      <CompetitionOverview key={cup.slug} cup={cup} headline={updates?.updates[cup.slug]?.headline} />
+                      <CompetitionOverview key={cup.slug} cup={cup} headline={updates?.updates?.[cup.slug]?.headline} />
                     ))
                 }
               </div>
@@ -1427,15 +1407,15 @@ export default function EuropeanCups() {
             {/* Domestic Cups Section */}
             <section>
               <div className="flex items-center gap-2 mb-4">
-                <Trophy className="w-4 h-4 text-amber-400" />
-                <h2 className="font-display text-2xl font-semibold leading-none text-foreground">Domestic cups</h2>
+                <Trophy className="w-4 h-4 competition-ink" />
+                <h2 className="font-display text-3xl font-bold uppercase leading-none text-foreground">Domestic cups</h2>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {!domesticCups
-                  ? [...Array(5)].map((_, i) => <CupCardSkeleton key={i} />)
+                  ? [...Array(6)].map((_, i) => <CupCardSkeleton key={i} />)
                   : domesticCups.map(cup => (
                       <Link key={cup.slug} href={`/cup/${encodeURIComponent(cup.slug)}`}>
-                        <div className="cursor-pointer">
+                        <div className="cursor-pointer h-full">
                           <DomesticCupCard cup={cup} />
                         </div>
                       </Link>
