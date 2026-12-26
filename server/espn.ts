@@ -6,52 +6,17 @@ import { cupStatuses, fetchSeasonEvents } from "./cup-events";
 import { fetchLeaguePhaseRanks } from "./european-cups";
 import { fetchEspnJSON } from "./espn-json";
 import { extractOdds } from "./match-odds";
+import { tableChanges } from "./changes";
+import { withClosingOdds } from "./closing-odds";
+import { recentHistory } from "./history";
+import { rankNews } from "./news";
+import { lateGoal, latestRound, rankResults, rankUpcoming } from "./ranking";
 import { getFootballSeason, isEventInWindow, scoreboardMonths } from "./season";
 
 function addDays(base: Date, days: number): Date {
   const d = new Date(base.getTime());
   d.setUTCDate(d.getUTCDate() + days);
   return d;
-}
-
-// Check if a completed match was an upset based on pre-match odds
-function detectUpset(match: Match): { isUpset: boolean; upsetDetails?: string } {
-  if (!match.odds || match.homeTeam.score === null || match.awayTeam.score === null) {
-    return { isUpset: false };
-  }
-
-  const fav = match.odds.favorite;
-  if (!fav || fav === "toss-up" || fav === "unknown") return { isUpset: false };
-
-  const homeScore = match.homeTeam.score;
-  const awayScore = match.awayTeam.score;
-
-  if (fav === "home" && awayScore > homeScore) {
-    return {
-      isUpset: true,
-      upsetDetails: `${match.awayTeam.name} upset ${match.homeTeam.name} away from home`,
-    };
-  }
-  if (fav === "away" && homeScore > awayScore) {
-    return {
-      isUpset: true,
-      upsetDetails: `${match.homeTeam.name} upset favored ${match.awayTeam.name}`,
-    };
-  }
-  // Draw when there's a clear favorite is a mild upset
-  if (homeScore === awayScore && fav !== "toss-up") {
-    const favName = fav === "home" ? match.homeTeam.name : match.awayTeam.name;
-    const favOdds = fav === "home" ? match.odds.homeMoneyline : match.odds.awayMoneyline;
-    // Only flag as upset if favorite had strong odds (negative moneyline)
-    if (favOdds && parseInt(favOdds) < -120) {
-      return {
-        isUpset: true,
-        upsetDetails: `${favName} (${favOdds}) held to a draw`,
-      };
-    }
-  }
-
-  return { isUpset: false };
 }
 
 /**
@@ -190,10 +155,9 @@ function parseScoreboardEvents(events: any[], rankMap: Map<string, number>): Mat
       odds,
     };
 
-    if (status?.completed && odds) {
-      const upset = detectUpset(match);
-      match.isUpset = upset.isUpset;
-      match.upsetDetails = upset.upsetDetails;
+    if (comp?.timeValid === false) match.timeTbc = true;
+    if (status?.completed && match.homeTeam.score !== null && match.awayTeam.score !== null) {
+      match.lateGoal = lateGoal(comp?.details, match.homeTeam.id, match.homeTeam.score, match.awayTeam.score);
     }
 
     matches.push(match);
@@ -229,6 +193,7 @@ async function fetchMatchesForDateRange(slug: LeagueSlug, start: Date, end: Date
 
 interface LeagueMatches {
   recent: Match[];
+  live: Match[];
   upcoming: Match[];
 }
 
@@ -242,17 +207,21 @@ function isUpcomingStatus(status: string): boolean {
   return st.includes("scheduled") || st.includes("pre") || st.includes("postponed");
 }
 
+const isLiveStatus = (status: string) => /progress|half/i.test(status);
+
+/** Far enough ahead to reach past a winter break. */
 async function fetchLeagueMatches(slug: LeagueSlug): Promise<LeagueMatches> {
   return cached(`matches:${slug}`, getCacheTTL(), async () => {
     const now = new Date();
-    const matches = await fetchMatchesForDateRange(slug, addDays(now, -45), addDays(now, 14));
+    const matches = await fetchMatchesForDateRange(slug, addDays(now, -45), addDays(now, 24));
     const recent = matches
       .filter(m => isCompletedStatus(m.status))
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     const upcoming = matches
       .filter(m => isUpcomingStatus(m.status))
       .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-    return { recent, upcoming };
+    const live = matches.filter(m => isLiveStatus(m.status));
+    return { recent, live, upcoming };
   });
 }
 
@@ -297,7 +266,7 @@ const CONTEXT_NOTES: { slug: LeagueSlug; until: string; text: string }[] = [
   {
     slug: "eng.1",
     until: "2027-01-20",
-    text: "Manchester City's relegation chance is about the pending ruling on Premier League charges, not results. No points have been deducted.",
+    text: "Manchester City's relegation chance probably reflects the pending ruling on Premier League charges rather than results. No points have been deducted.",
   },
 ];
 
@@ -344,10 +313,13 @@ export function computeInsights(standings: StandingEntry[], slug: LeagueSlug, no
   return insights;
 }
 
+const tagged = (article: any, type: string, field: string): string[] =>
+  (article.categories || []).filter((c: any) => c.type === type && c[field]).map((c: any) => String(c[field]));
+
 export async function fetchNews(slug: LeagueSlug): Promise<Article[]> {
   return cached(`news:${slug}`, 15 * 60 * 1000, async () => {
     try {
-      const data = await fetchEspnJSON(`/site/v2/sports/soccer/${slug}/news`);
+      const data = await fetchEspnJSON(`/site/v2/sports/soccer/${slug}/news?limit=40`);
       return (data?.articles || []).map((a: any) => ({
         id: String(a.id || ""),
         headline: a.headline || "",
@@ -357,6 +329,8 @@ export async function fetchNews(slug: LeagueSlug): Promise<Article[]> {
         imageUrl: a.images?.[0]?.url || undefined,
         source: "ESPN",
         type: a.type || "Article",
+        teamIds: tagged(a, "team", "teamId"),
+        eventId: tagged(a, "event", "eventId")[0],
       }));
     } catch (error) {
       console.error(`Error fetching news for ${slug}:`, error);
@@ -445,7 +419,7 @@ async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
     fetchStandings(slug),
     fetchLeagueMatches(slug).catch((error): LeagueMatches => {
       console.error(`[ESPN] ${slug} matches unavailable:`, error);
-      return { recent: [], upcoming: [] };
+      return { recent: [], live: [], upcoming: [] };
     }),
     fetchNews(slug),
     fetchAllActiveCompetitions(),
@@ -467,6 +441,23 @@ async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
   applyRecentForm(standings, matches.recent);
 
   attachChances(standings, kalshiOdds);
+
+  const [history, priced] = await Promise.all([
+    recentHistory(slug),
+    withClosingOdds(slug, latestRound(matches.recent, standings.length)),
+  ]);
+  const oddsById = new Map(priced.map(m => [m.id, m]));
+  const recentMatches = matches.recent.map(m => oddsById.get(m.id) ?? m);
+  const ranking = {
+    slug,
+    standings,
+    history,
+    finished: recentMatches,
+    scheduled: matches.upcoming.filter(m => !/postponed/i.test(m.status)),
+    tableReadAt: peekCache(`standings:${slug}`)?.timestamp,
+  };
+  const latestResults = rankResults(ranking);
+  const next = rankUpcoming(ranking);
   const iso = (timestamp?: number) => (timestamp ? new Date(timestamp).toISOString() : undefined);
 
   return {
@@ -476,9 +467,12 @@ async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
     flag: config.flag,
     logo: config.logo,
     standings,
-    recentMatches: matches.recent,
+    recentMatches,
     upcomingMatches: matches.upcoming,
-    news,
+    latestResults,
+    nextMatches: [...matches.live, ...next],
+    changes: tableChanges(standings, history),
+    news: rankNews(news, latestResults, next, standings, slug),
     insights: computeInsights(standings, slug),
     tableReadAt: standings.length > 0 ? iso(peekCache(`standings:${slug}`)?.timestamp) : undefined,
     oddsReadAt: kalshiOdds ? iso(leagueOddsReadAt(slug)) : undefined,

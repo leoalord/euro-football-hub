@@ -1,14 +1,17 @@
 import { useCachedQuery } from "@/hooks/use-cached-query";
-import type { LeagueData, Match, Article } from "@shared/schema";
+import { LEAGUES, type Article, type LeagueData, type LeagueSlug, type Match } from "@shared/schema";
 import { Link, useParams } from "wouter";
-import { ArrowLeft, ExternalLink, Zap, AlertTriangle } from "lucide-react";
-import { COMP_COLORS, FormIndicator, LeagueTable, ReadTimes, TableKey } from "@/components/league-table";
+import { useEffect } from "react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ChangesNote, COMP_COLORS, FormIndicator, LeagueTable, ReadTimes, TableKey } from "@/components/league-table";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LeagueFacts } from "@/components/league-facts";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { hasUpdate, UpdateBody, useSiteUpdates } from "@/components/site-update";
+import { ReasonText } from "@/components/match-list";
+import { linkSite, track } from "@/lib/analytics";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
 import { formatDistanceToNow, format, parseISO } from "date-fns";
 
@@ -42,17 +45,17 @@ function MatchCard({ match }: { match: Match }) {
   let dateStr = "";
   try {
     const d = parseISO(match.date);
-    dateStr = format(d, "EEE MMM d, h:mm a");
+    dateStr = match.timeTbc ? `${format(d, "EEE MMM d")}, time TBC` : format(d, "EEE MMM d, h:mm a");
   } catch {
     dateStr = match.date;
   }
 
   return (
-    <div className={`flex items-center gap-3 py-2.5 px-3 rounded-lg ${
-      match.isUpset ? 'bg-amber-500/5 border border-amber-500/15' :
+    <div className={`py-2.5 px-3 rounded-lg ${
       isLive ? 'bg-primary/5 border border-primary/20' :
       'bg-accent/30'
     }`}>
+    <div className="flex items-center gap-3">
       <div className="flex-1 text-right">
         <div className="flex items-center justify-end gap-2">
           <div className="flex flex-col items-end">
@@ -76,15 +79,9 @@ function MatchCard({ match }: { match: Match }) {
               {match.homeTeam.score} - {match.awayTeam.score}
             </span>
             <span className={`text-xs ${isLive ? 'text-primary font-medium' : 'text-muted-foreground'}`}>
-              {isLive ? '● LIVE' : 'FT'}
+              {isLive ? '● LIVE' : dateStr.split(",")[0]}
             </span>
           </>
-        )}
-        {match.isUpset && (
-          <div className="flex items-center gap-0.5 mt-0.5">
-            <Zap className="w-2.5 h-2.5 text-amber-400" />
-            <span className="text-[11px] text-amber-400 font-medium">UPSET</span>
-          </div>
         )}
       </div>
       <div className="flex-1">
@@ -106,10 +103,22 @@ function MatchCard({ match }: { match: Match }) {
         </div>
       )}
     </div>
+    {match.reason && <p className="mt-1.5 text-center text-[13px]"><ReasonText reason={match.reason} /></p>}
+    </div>
   );
 }
 
-function NewsCard({ article }: { article: Article }) {
+function MatchGroup({ title, matches }: { title: string; matches: Match[] }) {
+  if (matches.length === 0) return null;
+  return (
+    <section className="mb-6 max-w-3xl">
+      <h2 className="text-[15px] font-semibold text-foreground mb-2.5">{title}</h2>
+      <div className="space-y-2">{matches.map(match => <MatchCard key={match.id} match={match} />)}</div>
+    </section>
+  );
+}
+
+function NewsCard({ article, league }: { article: Article; league: string }) {
   let timeAgo = "";
   try {
     timeAgo = formatDistanceToNow(parseISO(article.published), { addSuffix: true });
@@ -123,6 +132,7 @@ function NewsCard({ article }: { article: Article }) {
       target="_blank"
       rel="noopener noreferrer"
       className="block group"
+      onClick={() => track("news-click", { league, site: linkSite(article.url) })}
       data-testid={`news-article-${article.id}`}
     >
       <Card className="bg-card border-card-border overflow-hidden hover:border-primary/30 transition-colors">
@@ -157,6 +167,10 @@ export default function LeagueDetail() {
   const slug = params.slug || "eng.1";
   const { refetchInterval } = useAutoRefresh();
   const updates = useSiteUpdates();
+  useEffect(() => {
+    const league = LEAGUES[slug as LeagueSlug]?.name;
+    if (league) track("league-page", { league });
+  }, [slug]);
 
   const { data, isFetching } = useCachedQuery<LeagueData>({
     queryKey: ["/api/league", slug],
@@ -188,7 +202,10 @@ export default function LeagueDetail() {
     );
   }
 
-  const upsets = data.recentMatches.filter(m => m.isUpset);
+  const latestIds = new Set(data.latestResults.map(m => m.id));
+  const earlier = data.recentMatches.filter(m => !latestIds.has(m.id));
+  const nextIds = new Set(data.nextMatches.map(m => m.id));
+  const later = data.upcomingMatches.filter(m => !nextIds.has(m.id));
 
   return (
     <div className="min-h-screen bg-background">
@@ -205,29 +222,6 @@ export default function LeagueDetail() {
           </div>
         </div>
 
-        {/* Upset Alert Banner */}
-        {upsets.length > 0 && (
-          <Card className="bg-amber-500/5 border-amber-500/15 p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <Zap className="w-4 h-4 text-amber-400" />
-              <h3 className="text-sm font-semibold text-amber-300">Recent Upsets</h3>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-              {upsets.slice(0, 6).map(match => (
-                <div key={match.id} className="flex items-center gap-2 text-sm bg-amber-500/5 rounded px-3 py-2">
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
-                  <span className="font-medium text-foreground">
-                    {match.homeTeam.abbreviation} {match.homeTeam.score}-{match.awayTeam.score} {match.awayTeam.abbreviation}
-                  </span>
-                  {match.upsetDetails && (
-                    <span className="text-xs text-muted-foreground truncate">{match.upsetDetails}</span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </Card>
-        )}
-
         {/* Tabbed content */}
         <Tabs defaultValue="standings" className="w-full">
           <TabsList className="bg-muted">
@@ -238,8 +232,9 @@ export default function LeagueDetail() {
           </TabsList>
 
           <TabsContent value="standings" className="mt-4">
+            <ChangesNote changes={data.changes} />
             <Card className="bg-card border-card-border overflow-hidden">
-              <LeagueTable standings={data.standings} detailed />
+              <LeagueTable standings={data.standings} changes={data.changes} detailed />
             </Card>
             <div className="mt-6 grid gap-8 md:grid-cols-2">
               {hasUpdate(updates, slug) && (
@@ -270,12 +265,11 @@ export default function LeagueDetail() {
           </TabsContent>
 
           <TabsContent value="upcoming" className="mt-4">
-            {data.upcomingMatches.length > 0 ? (
-              <div className="space-y-2">
-                {data.upcomingMatches.map((match) => (
-                  <MatchCard key={match.id} match={match} />
-                ))}
-              </div>
+            {data.nextMatches.length + later.length > 0 ? (
+              <>
+                <MatchGroup title="Next round, most at stake first" matches={data.nextMatches} />
+                <MatchGroup title="Later" matches={later} />
+              </>
             ) : (
               <p className="text-sm text-muted-foreground text-center py-8">No upcoming matches scheduled</p>
             )}
@@ -283,11 +277,10 @@ export default function LeagueDetail() {
 
           <TabsContent value="results" className="mt-4">
             {data.recentMatches.length > 0 ? (
-              <div className="space-y-2">
-                {data.recentMatches.map((match) => (
-                  <MatchCard key={match.id} match={match} />
-                ))}
-              </div>
+              <>
+                <MatchGroup title="Latest round, biggest first" matches={data.latestResults} />
+                <MatchGroup title="Earlier" matches={earlier} />
+              </>
             ) : (
               <p className="text-sm text-muted-foreground text-center py-8">No recent matches</p>
             )}
@@ -297,7 +290,7 @@ export default function LeagueDetail() {
             {data.news.length > 0 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {data.news.map((article) => (
-                  <NewsCard key={article.id} article={article} />
+                  <NewsCard key={article.id} article={article} league={data.name} />
                 ))}
               </div>
             ) : (

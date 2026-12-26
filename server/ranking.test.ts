@@ -1,0 +1,242 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import type { LeagueSlug, Match, StandingEntry } from "@shared/schema";
+import type { SavedRow } from "./changes.ts";
+import { closingOdds } from "./closing-odds.ts";
+import { currentTable, estimatedChances, lateGoal, latestRound, raceEdges, rankResults, rankUpcoming, splitBatches, surprise, tableBefore } from "./ranking.ts";
+
+// Real tables, results and DraftKings closing odds from ESPN, read on 25 December 2026
+const real = JSON.parse(fs.readFileSync("server/fixtures/rounds.json", "utf-8")) as
+  Record<LeagueSlug, { standings: StandingEntry[]; finished: Match[]; scheduled: Match[] }>;
+const slugs = Object.keys(real) as LeagueSlug[];
+const name = (m: Match) => `${m.homeTeam.name} ${m.homeTeam.score}-${m.awayTeam.score} ${m.awayTeam.name}`;
+const ranked = (slug: LeagueSlug, extra = {}) => rankResults({ slug, ...real[slug], ...extra });
+
+// ---- Made-up league: 20 teams, two points between neighbors ----
+const zones = (rank: number) => rank <= 4 ? "Champions League" : rank <= 6 ? "Europa League" : rank >= 18 ? "Relegation zone" : undefined;
+const league = (pointsAt = (rank: number) => 60 - rank * 2, gamesRemaining = 10): StandingEntry[] =>
+  Array.from({ length: 20 }, (_, i) => ({
+    rank: i + 1, teamId: `t${i + 1}`, teamName: `Team ${i + 1}`, points: pointsAt(i + 1), gamesPlayed: 28, gamesRemaining, zone: zones(i + 1),
+  }) as StandingEntry);
+let id = 0;
+function game(home: number, away: number, score: [number, number] | null, odds?: [number, number, number], date = "2027-03-06T15:00Z", extra = {}): Match {
+  const side = (n: number, s: number | null) => ({ id: `t${n}`, name: `Team ${n}`, abbreviation: "", logo: "", score: s });
+  return {
+    id: `m${++id}`, date, status: score ? "Full Time" : "Scheduled",
+    homeTeam: side(home, score?.[0] ?? null), awayTeam: side(away, score?.[1] ?? null),
+    odds: odds && { homePct: odds[0], drawPct: odds[1], awayPct: odds[2] }, ...extra,
+  };
+}
+const order = (finished: Match[], extra = {}) =>
+  rankResults({ slug: "eng.1", standings: league(), finished, scheduled: [], ...extra });
+
+test("the latest round has every match, once per team, in all five leagues", () => {
+  const sizes = Object.fromEntries(slugs.map(s => {
+    const round = latestRound(real[s].finished, real[s].standings.length);
+    assert.equal(new Set(round.flatMap(m => [m.homeTeam.id, m.awayTeam.id])).size, real[s].standings.length, s);
+    return [s, ranked(s).length];
+  }));
+  assert.deepEqual(sizes, { "eng.1": 10, "ger.1": 9, "ita.1": 10, "esp.1": 10, "fra.1": 9 });
+});
+
+test("real results come out biggest first", () => {
+  const top = (s: LeagueSlug) => name(ranked(s)[0]);
+  assert.equal(top("eng.1"), "Brentford 1-4 Newcastle United");
+  assert.equal(top("fra.1"), "Brest 0-1 Troyes");
+  // A 73% favorite winning a mismatch 5-1 is a big score but not big news
+  const italy = ranked("ita.1").map(name);
+  assert.ok(italy.indexOf("AS Roma 0-3 Juventus") < italy.indexOf("Lecce 1-5 Internazionale"));
+  // An expected win for a side 80% likely to get it stays low
+  assert.ok(ranked("esp.1").map(name).indexOf("Deportivo 0-3 Real Madrid") >= 8);
+  for (const s of slugs) {
+    const scores = ranked(s).map(m => m.importance!);
+    assert.deepEqual(scores, [...scores].sort((a, b) => b - a));
+  }
+});
+
+test("a slight favorite losing is not a shock, a long shot winning is", () => {
+  const slight = surprise(game(9, 10, [0, 1], [38, 27, 35]))!;
+  assert.deepEqual(slight, { value: 0, reason: undefined });
+  const shock = surprise(game(9, 10, [0, 1], [68, 18, 14]))!;
+  assert.equal(shock.reason, "Shock: Team 10 had a 14% chance to win");
+  assert.ok(shock.value > 0.7);
+  assert.deepEqual(order([game(9, 10, [0, 1], [38, 27, 35]), game(11, 12, [0, 1], [68, 18, 14])]).map(m => m.awayTeam.name), ["Team 12", "Team 10"]);
+});
+
+test("a draw counts as a surprise only against a clear favorite", () => {
+  assert.equal(surprise(game(1, 20, [1, 1], [80, 12, 8]))!.reason, "Team 1 held to a draw with an 80% chance to win");
+  assert.equal(surprise(game(1, 20, [1, 1], [45, 28, 27]))!.value, 0);
+});
+
+test("missing or partial odds give no surprise and no surprise reason", () => {
+  assert.equal(surprise(game(1, 2, [0, 3])), undefined);
+  assert.equal(surprise({ ...game(1, 2, [0, 3]), odds: { homePct: 60, awayPct: 20 } }), undefined);
+  const all = order([game(1, 2, [0, 3]), game(18, 17, [1, 0]), game(9, 10, [2, 2])]);
+  assert.ok(all.every(m => Number.isFinite(m.importance) && m.reason?.kind !== "surprise"));
+});
+
+test("losing one match's odds never lifts it far, or to the top", () => {
+  for (const s of slugs) {
+    const full = ranked(s).map(m => m.id);
+    for (const matchId of full) {
+      const finished = real[s].finished.map(m => (m.id === matchId ? { ...m, odds: undefined } : m));
+      const [was, is] = [full.indexOf(matchId), ranked(s, { finished }).findIndex(m => m.id === matchId)];
+      assert.ok(was - is <= 3 && (is > 0 || was === 0), `${s} ${matchId} went from ${was} to ${is}`);
+    }
+  }
+});
+
+test("a favorite's routine win doesn't become news when its odds are missing", () => {
+  const without = (s: LeagueSlug, home: string) => {
+    const finished = real[s].finished.map(m => (m.homeTeam.name === home ? { ...m, odds: undefined } : m));
+    return ranked(s, { finished }).findIndex(m => m.homeTeam.name === home);
+  };
+  assert.ok(without("ita.1", "Lecce") >= 5);
+  assert.ok(without("eng.1", "Brighton & Hove Albion") >= 4);
+  const guess = estimatedChances(game(20, 1, null), currentTable(league()));
+  assert.ok(guess.away > guess.home);
+  assert.ok(Math.abs(guess.home + guess.draw + guess.away - 1) < 1e-9);
+});
+
+test("when a new round has started, each result is explained by its own table", () => {
+  // Real results, then one made-up next result added to the real table
+  const next = (slug: LeagueSlug, home: string, away: string, score: [number, number]) => {
+    const { standings, finished } = real[slug];
+    const team = (n: string) => standings.find(t => t.teamName === n)!;
+    const side = (n: string, s: number) => ({ id: team(n).teamId, name: n, abbreviation: "", logo: "", score: s });
+    const won = (us: number, them: number) => (us > them ? 3 : us === them ? 1 : 0);
+    const table = standings.map(t => {
+      const add = t.teamName === home ? won(...score) : t.teamName === away ? won(score[1], score[0]) : null;
+      return add == null ? t : { ...t, points: t.points + add, gamesPlayed: t.gamesPlayed + 1, gamesRemaining: t.gamesRemaining! - 1 };
+    }).sort((a, b) => b.points - a.points || a.rank - b.rank).map((t, i) => ({ ...t, rank: i + 1, zone: standings[i].zone }));
+    const extra: Match = { id: "new", date: "2027-01-08T19:30Z", status: "Full Time", homeTeam: side(home, score[0]), awayTeam: side(away, score[1]) };
+    return rankResults({ slug, standings: table, finished: [...finished, extra] });
+  };
+  const reason = (list: Match[], home: string) => list.find(m => m.homeTeam.name === home && m.id !== "new")!.reason?.text;
+  assert.equal(reason(next("ger.1", "Borussia Dortmund", "Mainz", [3, 0]), "RB Leipzig"), "Borussia Dortmund lost top spot");
+  assert.doesNotMatch(reason(next("eng.1", "Aston Villa", "Leeds United", [1, 0]), "Chelsea") ?? "", /moved into/);
+});
+
+test("a result's reason never points the other way from the result", () => {
+  for (const s of slugs) for (const m of ranked(s)) {
+    const text = m.reason?.text ?? "";
+    assert.doesNotMatch(text, /tiebreakers/);
+    const [winner, loser] = m.homeTeam.score! > m.awayTeam.score! ? [m.homeTeam, m.awayTeam] : [m.awayTeam, m.homeTeam];
+    if (m.homeTeam.score === m.awayTeam.score) continue;
+    if (/moved into|went top/.test(text)) assert.ok(text.startsWith(winner.name), text);
+    if (/dropped|lost top/.test(text)) assert.ok(text.startsWith(loser.name), text);
+  }
+  assert.equal(ranked("ita.1").find(m => m.homeTeam.name === "Fiorentina")!.reason!.text, "Fiorentina now level on points with 18th, from 1 point clear");
+});
+
+test("race results outrank mid-table ones that were just as likely", () => {
+  const odds: [number, number, number] = [45, 28, 27];
+  const spread = league(rank => [70, 69, 60, 59, 58, 57, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 25, 24, 23, 22][rank - 1]);
+  const names = order([game(10, 11, [1, 0], odds), game(17, 18, [1, 0], odds), game(1, 2, [1, 0], odds)], { standings: spread })
+    .map(m => m.homeTeam.name);
+  assert.equal(names[2], "Team 10");
+});
+
+test("the table before the round takes the results back out", () => {
+  const table = league();
+  const before = tableBefore(currentTable(table), [game(1, 2, [1, 1]), game(3, 4, [2, 0])]);
+  const row = (n: number) => before.find(r => r.teamId === `t${n}`)!;
+  assert.deepEqual([row(1).points, row(2).points, row(3).points, row(4).points], [57, 55, 51, 52]);
+  assert.equal(row(1).left, 11);
+  assert.equal(row(1).played, 27);
+});
+
+test("table moves are claimed only when points prove them", () => {
+  // Team 4 (52) won and is clear of Team 5; before that it was three points worse off
+  const moved = order([game(4, 12, [1, 0], [45, 28, 27])])[0];
+  assert.deepEqual(moved.reason, { kind: "table", text: "Team 4 moved into the Champions League places" });
+  // Level on points with the team below the line: only a tiebreaker separates them
+  const level = league(rank => (rank === 5 ? 52 : 60 - rank * 2));
+  assert.notEqual(order([game(4, 12, [1, 0], [45, 28, 27])], { standings: level })[0].reason?.text, "Team 4 moved into the Champions League places");
+});
+
+test("nothing is claimed about a table that may not include the result yet", () => {
+  const finished = [game(4, 12, [1, 0], [45, 28, 27])];
+  const [match] = order(finished, { tableReadAt: Date.parse("2027-03-06T16:55Z") });
+  assert.notEqual(match.reason?.kind, "table");
+  assert.notEqual(match.reason?.kind, "position");
+  assert.notEqual(match.reason?.kind, "rivals");
+  assert.equal(order(finished, { tableReadAt: Date.parse("2027-03-06T18:00Z") })[0].reason?.kind, "table");
+});
+
+test("a lone catch-up game doesn't hide the weekend, and a new full round replaces it", () => {
+  const weekend = Array.from({ length: 10 }, (_, i) => game(i * 2 + 1, i * 2 + 2, [1, 0]));
+  const wednesday = game(1, 3, [0, 0], undefined, "2027-03-10T20:00Z");
+  assert.equal(latestRound([...weekend, wednesday], 20).length, 11);
+  const next = Array.from({ length: 5 }, (_, i) => game(i * 2 + 1, i * 2 + 4, [1, 0], undefined, "2027-03-13T15:00Z"));
+  assert.deepEqual(latestRound([...weekend, wednesday, ...next], 20).map(m => m.date), next.map(m => m.date));
+});
+
+test("a midweek round is separate from the weekend before it", () => {
+  const sunday = game(1, 2, [1, 0], undefined, "2027-03-07T20:00Z");
+  const monday = game(5, 6, [1, 0], undefined, "2027-03-08T20:00Z");
+  const tuesday = game(1, 5, [1, 0], undefined, "2027-03-09T20:00Z");
+  assert.deepEqual(splitBatches([tuesday, sunday, monday]).map(b => b.length), [2, 1]);
+});
+
+test("chance moves count only when this was the team's one game in between", () => {
+  const standings = league();
+  standings[1].titleChance = { pct: 30, label: "30%" };
+  const row = (gamesPlayed: number, extra = {}): SavedRow => ({
+    day: "2027-03-06", teamId: "t2", rank: 2, points: 53, gamesPlayed, titlePct: 18, titleLabel: "18%",
+    relegationPct: null, relegationLabel: null, oddsReadAt: "2027-03-06T00:05:00Z", ...extra,
+  });
+  const result = [game(2, 12, [1, 0], [60, 22, 18])];
+  assert.equal(order(result, { standings, history: [row(27)] })[0].reason?.text, "Team 2 title chance up 12 points since Mar 6");
+  assert.notEqual(order(result, { standings, history: [row(26)] })[0].reason?.kind, "chance");
+  assert.notEqual(order(result, { standings, history: [row(27, { oddsReadAt: "2027-03-06T15:30:00Z" })] })[0].reason?.kind, "chance");
+  assert.notEqual(order(result, { standings, history: [row(27, { titlePct: null, titleLabel: null })] })[0].reason?.kind, "chance");
+});
+
+test("a relegation price far from the bottom of the table is not a result's doing", () => {
+  const standings = league();
+  standings[1].relegationChance = { pct: 60, label: "60%" };
+  const history: SavedRow[] = [{
+    day: "2027-03-06", teamId: "t2", rank: 2, points: 53, gamesPlayed: 27, titlePct: null, titleLabel: null,
+    relegationPct: 20, relegationLabel: "20%", oddsReadAt: "2027-03-06T00:05:00Z",
+  }];
+  assert.notEqual(order([game(2, 12, [1, 0], [60, 22, 18])], { standings, history })[0].reason?.kind, "chance");
+});
+
+test("late goals are named only when they settled the match", () => {
+  const goal = (team: string, clock: string) => ({ scoringPlay: true, team: { id: team }, clock: { displayValue: clock } });
+  assert.deepEqual(lateGoal([goal("h", "10'"), goal("a", "50'"), goal("h", "90'+4'")], "h", 2, 1), { kind: "winner", clock: "90+4'" });
+  assert.deepEqual(lateGoal([goal("h", "10'"), goal("a", "88'")], "h", 1, 1), { kind: "equalizer", clock: "88'" });
+  // A late consolation, a comfortable win and goals that don't add up
+  assert.equal(lateGoal([goal("h", "10'"), goal("h", "20'"), goal("a", "90'")], "h", 2, 1), undefined);
+  assert.equal(lateGoal([goal("h", "87'"), goal("h", "89'")], "h", 2, 0), undefined);
+  assert.equal(lateGoal([goal("h", "90'")], "h", 2, 1), undefined);
+  assert.equal(lateGoal(undefined, "h", 0, 0), undefined);
+});
+
+test("next matches: rivals near a line first, and odds don't matter", () => {
+  const scheduled = [game(9, 11, null, [40, 30, 30]), game(17, 18, null, [90, 6, 4]), game(12, 13, null)];
+  const next = rankUpcoming({ slug: "eng.1", standings: league(), finished: [], scheduled });
+  assert.equal(next[0].homeTeam.name, "Team 17");
+  assert.equal(next[0].reason?.text, "Relegation rivals, 2 points apart");
+  const bare = scheduled.map(m => ({ ...m, odds: undefined }));
+  assert.deepEqual(rankUpcoming({ slug: "eng.1", standings: league(), finished: [], scheduled: bare }).map(m => m.id), next.map(m => m.id));
+});
+
+test("an empty or unfinished table doesn't break anything", () => {
+  assert.deepEqual(rankResults({ slug: "eng.1", standings: [], finished: [], scheduled: [] }), []);
+  assert.deepEqual(raceEdges([], "eng.1"), []);
+  const start = league(() => 0, 38);
+  assert.equal(rankUpcoming({ slug: "eng.1", standings: start, finished: [], scheduled: [game(1, 2, null)] }).length, 1);
+});
+
+test("closing odds come only from DraftKings' pre-match line", () => {
+  const book = (providerId: string, home: string) => ({
+    provider: { id: providerId, name: "X" },
+    moneyline: { home: { close: { odds: home } }, draw: { close: { odds: "+275" } }, away: { close: { odds: "+250" } } },
+  });
+  assert.equal(closingOdds({ pickcenter: [book("200", "+30000"), book("100", "+105")] })!.homePct, 47);
+  assert.equal(closingOdds({ pickcenter: [book("200", "+30000")] }), undefined);
+  assert.equal(closingOdds({}), undefined);
+});

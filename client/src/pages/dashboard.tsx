@@ -1,14 +1,15 @@
 import { useCachedQuery } from "@/hooks/use-cached-query";
-import type { Article, DashboardData, LeagueData, SiteUpdates } from "@shared/schema";
-import { useEffect, useState, type ReactNode } from "react";
+import { HEADLINES, type Article, type DashboardData, type LeagueData, type SiteUpdates } from "@shared/schema";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
 import { ArrowRight } from "lucide-react";
-import { COMP_COLORS, LeagueTable, ReadTimes, TableKey } from "@/components/league-table";
+import { ChangesNote, COMP_COLORS, LeagueTable, ReadTimes, TableKey } from "@/components/league-table";
 import { hasUpdate, UpdateBody, useSiteUpdates } from "@/components/site-update";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LeagueFacts } from "@/components/league-facts";
-import { MatchList } from "@/components/match-list";
+import { isLive, MatchList } from "@/components/match-list";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { linkSite, track } from "@/lib/analytics";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
 import { formatDistanceToNow } from "date-fns";
 
@@ -32,12 +33,19 @@ function Block({ title, note, children }: { title: string; note?: string; childr
   );
 }
 
-function News({ articles }: { articles: Article[] }) {
+function News({ articles, league }: { articles: Article[]; league: string }) {
   return (
     <ul className="space-y-2.5">
       {articles.map(article => (
         <li key={article.id}>
-          <a href={article.url} target="_blank" rel="noopener noreferrer" className="block group" data-testid={`news-${article.id}`}>
+          <a
+            href={article.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block group"
+            onClick={() => track("news-click", { league, site: linkSite(article.url) })}
+            data-testid={`news-${article.id}`}
+          >
             <p className="text-sm leading-snug text-foreground group-hover:text-primary group-hover:underline">{article.headline}</p>
             <p className="text-xs text-muted-foreground mt-0.5">
               {article.source}, {formatDistanceToNow(new Date(article.published), { addSuffix: true })}
@@ -49,8 +57,16 @@ function News({ articles }: { articles: Article[] }) {
   );
 }
 
-function LeagueSection({ league, news, updates }: { league: LeagueData; news: Article[]; updates?: SiteUpdates }) {
-  const upcoming = league.upcomingMatches.slice(0, 4);
+function LeagueSection({ league, updates }: { league: LeagueData; updates?: SiteUpdates }) {
+  const { latestResults, nextMatches } = league;
+  const news = league.news.slice(0, HEADLINES);
+  const biggest = latestResults.slice(0, 3);
+  const scrolled = useRef(false);
+  const onScroll = () => {
+    if (scrolled.current) return;
+    scrolled.current = true;
+    track("panel-scroll", { league: league.name });
+  };
   return (
     <section
       id={league.slug}
@@ -69,8 +85,17 @@ function LeagueSection({ league, news, updates }: { league: LeagueData; news: Ar
           Full page <ArrowRight className="w-4 h-4" />
         </Link>
       </div>
+      {/* On phones the panel is far below the table, so the results that mattered come first */}
+      {biggest.length > 0 && (
+        <div className="lg:hidden mb-6 rounded-lg border border-border bg-card">
+          <Block title="Biggest results"><MatchList matches={biggest.slice(0, 2)} /></Block>
+        </div>
+      )}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:gap-8">
-        <LeagueTable standings={league.standings} />
+        <div className="min-w-0">
+          <ChangesNote changes={league.changes} />
+          <LeagueTable standings={league.standings} changes={league.changes} />
+        </div>
         {/* On desktop the table sets the height and this scrolls inside it */}
         <div className="relative h-[26rem] lg:h-auto lg:min-h-[26rem]">
           <div
@@ -78,17 +103,28 @@ function LeagueSection({ league, news, updates }: { league: LeagueData; news: Ar
             role="region"
             aria-label={`${league.name} news and matches`}
             tabIndex={0}
+            onScroll={onScroll}
             data-testid={`panel-${league.slug}`}
           >
+            {biggest.length > 0 && (
+              <div className="hidden lg:block border-b border-border">
+                <Block title="Biggest results"><MatchList matches={biggest} /></Block>
+              </div>
+            )}
             {hasUpdate(updates, league.slug) && <Block title="Latest update"><UpdateBody data={updates} scope={league.slug} /></Block>}
             <Block title="The races"><LeagueFacts league={league} /></Block>
-            {upcoming.length > 0 && (
-              <Block title="Next matches" note={upcoming.some(m => m.odds?.homePct != null) ? "Win chance, DraftKings" : undefined}>
-                <MatchList matches={upcoming} />
+            {latestResults.length > biggest.length && (
+              <Block title="Other results" note="Biggest first"><MatchList matches={latestResults.slice(biggest.length)} /></Block>
+            )}
+            {nextMatches.length > 0 && (
+              <Block title={nextMatches.some(isLive) ? "Live and next" : "Next matches"} note="Most at stake first">
+                <MatchList matches={nextMatches} />
+                {nextMatches.some(m => m.odds?.homePct != null) && (
+                  <p className="mt-2.5 text-xs text-muted-foreground">Percentages are win chances from DraftKings odds.</p>
+                )}
               </Block>
             )}
-            {league.recentMatches.length > 0 && <Block title="Latest results"><MatchList matches={league.recentMatches.slice(0, 4)} /></Block>}
-            {news.length > 0 && <Block title="Headlines"><News articles={news} /></Block>}
+            {news.length > 0 && <Block title="Headlines"><News articles={news} league={league.name} /></Block>}
             <div className="px-4 py-3"><ReadTimes league={league} /></div>
           </div>
         </div>
@@ -117,19 +153,16 @@ function LeagueNav({ leagues }: { leagues: LeagueData[] }) {
           type="button"
           aria-current={current === league.slug ? "true" : undefined}
           className={`py-2.5 text-sm sm:text-[15px] whitespace-nowrap border-b-2 transition-colors ${current === league.slug ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-          onClick={() => document.getElementById(league.slug)?.scrollIntoView()}
+          onClick={() => {
+            track("league-jump", { league: league.name });
+            document.getElementById(league.slug)?.scrollIntoView();
+          }}
         >
           {league.name}
         </button>
       ))}
     </nav>
   );
-}
-
-/** The feeds repeat general stories in several leagues, so stories unique to a league go first. */
-function leagueNews(league: LeagueData, all: LeagueData[]): Article[] {
-  const shared = (a: Article) => all.some(l => l.slug !== league.slug && l.news.some(n => n.url === a.url));
-  return [...league.news.filter(a => !shared(a)), ...league.news.filter(shared)].slice(0, 4);
 }
 
 function LoadingSection() {
@@ -168,7 +201,7 @@ export default function Dashboard() {
         {!data
           ? [...Array(2)].map((_, i) => <LoadingSection key={i} />)
           : data.leagues.map(league => (
-              <LeagueSection key={league.slug} league={league} news={leagueNews(league, data.leagues)} updates={updates} />
+              <LeagueSection key={league.slug} league={league} updates={updates} />
             ))}
 
         <section className="py-8 border-t border-border space-y-4" aria-label="Key">

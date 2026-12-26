@@ -1,5 +1,6 @@
 import { useCachedQuery } from "@/hooks/use-cached-query";
-import type { SiteUpdates, UpdateKind } from "@shared/schema";
+import { linkSite, track } from "@/lib/analytics";
+import { EURO_CUP_CONFIG, LEAGUES, type LeagueSlug, type SiteUpdates, type UpdateKind } from "@shared/schema";
 import { format, formatDistanceToNow } from "date-fns";
 
 export function useSiteUpdates() {
@@ -25,6 +26,8 @@ function siteName(url: string): string {
   return SITE_NAMES[Object.keys(SITE_NAMES).find(d => host === d || host.endsWith(`.${d}`)) ?? ""] ?? host;
 }
 
+const scopeName = (scope: string) => LEAGUES[scope as LeagueSlug]?.name ?? EURO_CUP_CONFIG[scope]?.name ?? scope;
+
 export function hasUpdate(data: SiteUpdates | undefined, scope: string): boolean {
   return !!(data?.updates[scope] || data?.next[scope]);
 }
@@ -48,7 +51,13 @@ export function UpdateBody({ data, scope }: { data?: SiteUpdates; scope: string 
               {item.sourceUrl && (
                 <>
                   {" "}
-                  <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2 whitespace-nowrap">
+                  <a
+                    href={item.sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => track("update-source-click", { competition: scopeName(scope), site: linkSite(item.sourceUrl!) })}
+                    className="text-primary underline underline-offset-2 whitespace-nowrap"
+                  >
                     {siteName(item.sourceUrl)}
                   </a>
                 </>

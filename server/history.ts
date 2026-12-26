@@ -2,6 +2,8 @@ import { and, asc, eq, gte } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import type { LeagueData, LeagueSlug } from "@shared/schema";
+import { cached } from "./cache";
+import { MAX_DAYS, type SavedRow } from "./changes";
 import { dailySnapshots } from "./db-schema";
 
 const SOURCE = "kalshi";
@@ -76,4 +78,20 @@ export async function fetchHistory(slug: LeagueSlug, days = 60) {
     .from(dailySnapshots)
     .where(and(eq(dailySnapshots.league, slug), gte(dailySnapshots.day, from)))
     .orderBy(asc(dailySnapshots.day), asc(dailySnapshots.rank));
+}
+
+/**
+ * Saved days before today, for comparing the table. They can't change, so each league is read
+ * once a day and the database can sleep. Without history the page simply shows no changes.
+ */
+export async function recentHistory(slug: LeagueSlug, now = new Date()): Promise<SavedRow[]> {
+  if (!historyEnabled()) return [];
+  const today = now.toISOString().slice(0, 10);
+  try {
+    return await cached(`history:${slug}:${today}`, 24 * 60 * 60 * 1000, async () =>
+      (await fetchHistory(slug, MAX_DAYS)).filter(r => r.day < today));
+  } catch (error) {
+    console.error(`[history] ${slug} read failed:`, error instanceof Error ? error.message : error);
+    return [];
+  }
 }

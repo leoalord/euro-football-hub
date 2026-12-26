@@ -5,6 +5,7 @@ import { fetchAllLeagues, fetchLeagueData, fetchBBCNews } from "./espn";
 import { fetchAllEuropeanCups, fetchEuropeanCupData } from "./european-cups";
 import { fetchAllDomesticCups } from "./domestic-cups";
 import { fetchUpdates } from "./updates";
+import { withoutRepeats } from "./news";
 import { fetchHistory, historyEnabled, recordSnapshots } from "./history";
 
 function setApiCacheHeaders(res: Response) {
@@ -22,7 +23,7 @@ export async function registerRoutes(
   app.get("/api/dashboard", async (_req, res) => {
     try {
       setApiCacheHeaders(res);
-      const leagues = await fetchAllLeagues();
+      const leagues = withoutRepeats(await fetchAllLeagues());
       res.json({
         leagues,
         lastUpdated: leagues.map(l => l.tableReadAt).filter(Boolean).sort()[0],

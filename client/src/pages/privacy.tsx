@@ -10,6 +10,12 @@ export default function Privacy() {
         browser, device type, language and approximate location. It doesn't use cookies, and we don't ask for or store your name or email.
       </p>
       <p>
+        Umami also counts a few actions: jumping to a league, opening a league or cup page, scrolling a league's side panel
+        for the first time on a page view, and following a news link or the source of an update. For each one we send only the name of the league or
+        cup and, for links, the site they lead to, such as espn.com. We don't send the story you opened. If your browser
+        blocks Umami, nothing is counted and the site works the same.
+      </p>
+      <p>
         Our server logs also note the browser type for each page load, so we can tell people from bots. Our hosting company
         handles your IP address in order to deliver the site.
       </p>

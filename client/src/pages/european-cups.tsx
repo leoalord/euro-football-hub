@@ -1,5 +1,5 @@
 import { useCachedQuery } from "@/hooks/use-cached-query";
-import type { EuropeanCupData, CupTie, CupRound, CupFavorite, CupMatch, CupLeaguePhase, CupStandingRow, DomesticCupData, DomesticCupMatch, DomesticCupFavorite } from "@shared/schema";
+import { COMPETITIONS, type EuropeanCupData, type CupTie, type CupRound, type CupFavorite, type CupMatch, type CupLeaguePhase, type CupStandingRow, type DomesticCupData, type DomesticCupMatch, type DomesticCupFavorite } from "@shared/schema";
 import { Link, useRoute, useLocation } from "wouter";
 import { RefreshCw, Trophy, ArrowLeft, ChevronRight, Clock, Check, Swords, Crown, Minus, Globe, Flag, List, GitBranch } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -7,6 +7,7 @@ import { hasUpdate, UpdateBody, useSiteUpdates } from "@/components/site-update"
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
+import { track } from "@/lib/analytics";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
 import { formatDistanceToNow, format, isToday, isTomorrow } from "date-fns";
 import { useState, useRef, useEffect, useCallback } from "react";
@@ -1341,6 +1342,10 @@ export default function EuropeanCups() {
   const updates = useSiteUpdates();
   const activeCup = selectedCup ? cups?.find(c => c.slug === selectedCup) : null;
   const activeDomesticCup = selectedCup ? domesticCups?.find(c => c.slug === selectedCup) : null;
+  const cupName = selectedCup ? COMPETITIONS[selectedCup]?.name : undefined;
+  useEffect(() => {
+    if (cupName) track("cup-page", { cup: cupName });
+  }, [cupName]);
   const readTimes = [...(cups || []), ...(domesticCups || [])].map(c => Date.parse(c.lastUpdated));
   const oldestRead = readTimes.length > 0 ? Math.min(...readTimes) : 0;
 

@@ -9,7 +9,8 @@ A real-time dashboard tracking the top 5 European football leagues — Premier L
 - **Form Indicators** — last 5 results (W/D/L dots) for every team
 - **Competition Badges** — shows which teams are still in UCL, UEL, UECL, and domestic cups (FA Cup, DFB-Pokal, Coppa Italia, Copa del Rey, Coupe de France)
 - **Betting Odds** — DraftKings moneylines on upcoming matches
-- **Upset Detection** — flags results that went against the pre-match favorite
+- **Recent changes** — places gained or lost and meaningful moves in title and relegation chances, against a named day about a week earlier (needs saved history)
+- **Results by importance** — the latest round ranked by surprise, effect on the races and drama, with a short reason taken from the data (`server/ranking.ts`)
 - **Auto-refresh** — 5-minute cache during match hours, 30-minute off-peak; stale data is served instantly while a background refresh runs
 - **League Detail Pages** — full standings table, upcoming fixtures, recent results, news
 
@@ -88,6 +89,26 @@ A `vercel.json` is included. Note that Vercel uses serverless functions, so the 
 - **Competition tracking:** ESPN scoreboard API scanned daily across domestic cups and European tournaments
 
 No API keys required. All data sources are public.
+
+## Usage numbers
+
+The live site counts visits with Umami. The server adds its script only when `UMAMI_URL` and `UMAMI_WEBSITE_ID` are set, so local runs count nothing.
+
+To see the numbers, open your Umami dashboard (the address in `UMAMI_URL`), choose this website, and look at:
+
+- **Pages** for page views. Each `#/` page is counted automatically.
+- **Events** for these actions. Open an event to see its details.
+
+| Event | Sent when | Details |
+|---|---|---|
+| `league-jump` | a league is chosen in the top bar | `league` |
+| `league-page` | a full league page opens | `league` |
+| `cup-page` | a cup page opens | `cup` |
+| `news-click` | a news link is followed | `league`, `site` |
+| `update-source-click` | a source link in an update is followed | `competition`, `site` |
+| `panel-scroll` | a league's side panel is first scrolled, once per page view | `league` |
+
+Details hold only a league or cup name and a link's site, such as `espn.com`. If you add an event in `client/src/lib/analytics.ts`, update the privacy page too.
 
 ## Caching
 

@@ -101,6 +101,14 @@ export const matchOddsSchema = z.object({
 
 export type MatchOdds = z.infer<typeof matchOddsSchema>;
 
+// Why a match is ranked where it is, built only from data
+export const matchReasonSchema = z.object({
+  kind: z.enum(["surprise", "table", "chance", "late", "rivals", "position"]),
+  text: z.string(),
+});
+
+export type MatchReason = z.infer<typeof matchReasonSchema>;
+
 // Match/fixture
 export const matchSchema = z.object({
   id: z.string(),
@@ -126,8 +134,10 @@ export const matchSchema = z.object({
     rank: z.number().optional(),
   }),
   odds: matchOddsSchema.optional(),
-  isUpset: z.boolean().optional(), // result went against the favorite
-  upsetDetails: z.string().optional(),
+  timeTbc: z.boolean().optional(), // the date is set but the kickoff time is a placeholder
+  lateGoal: z.object({ kind: z.enum(["winner", "equalizer"]), clock: z.string() }).optional(), // from the 85th minute
+  importance: z.number().optional(), // ranking score, only comparable within one list
+  reason: matchReasonSchema.optional(),
 });
 
 export type Match = z.infer<typeof matchSchema>;
@@ -142,9 +152,14 @@ export const articleSchema = z.object({
   imageUrl: z.string().optional(),
   source: z.string(),
   type: z.string(),
+  teamIds: z.array(z.string()).optional(),
+  eventId: z.string().optional(), // the match a story is about
 });
 
 export type Article = z.infer<typeof articleSchema>;
+
+/** Stories shown per league on the main page. */
+export const HEADLINES = 6;
 
 // Plain facts worked out from the table
 export const leagueInsightsSchema = z.object({
@@ -156,6 +171,32 @@ export const leagueInsightsSchema = z.object({
 
 export type LeagueInsights = z.infer<typeof leagueInsightsSchema>;
 
+// How far a chance moved since the comparison day
+export const chanceMoveSchema = z.object({
+  was: z.string(), // the figure shown that day: "42%", "<4%"
+  up: z.boolean(),
+  points: z.number().optional(), // absent when either figure is only a limit
+});
+
+export type ChanceMove = z.infer<typeof chanceMoveSchema>;
+
+export const teamChangeSchema = z.object({
+  wasRank: z.number().optional(), // absent = same place
+  title: chanceMoveSchema.optional(),
+  relegation: chanceMoveSchema.optional(),
+});
+
+export type TeamChange = z.infer<typeof teamChangeSchema>;
+
+// Moves in the table since a saved day, usually a week ago
+export const tableChangesSchema = z.object({
+  since: z.string(), // the saved day, e.g. "2026-12-26"
+  daysAgo: z.number(),
+  teams: z.record(teamChangeSchema), // by team ID; a team without a saved row is left out
+});
+
+export type TableChanges = z.infer<typeof tableChangesSchema>;
+
 // Full league data response
 export const leagueDataSchema = z.object({
   slug: z.string(),
@@ -166,7 +207,10 @@ export const leagueDataSchema = z.object({
   standings: z.array(standingEntrySchema),
   recentMatches: z.array(matchSchema),
   upcomingMatches: z.array(matchSchema),
-  news: z.array(articleSchema),
+  latestResults: z.array(matchSchema), // the latest round, most important first
+  nextMatches: z.array(matchSchema), // live games, then the next round, most at stake first
+  changes: tableChangesSchema.optional(), // absent = no saved day to compare with
+  news: z.array(articleSchema), // most relevant to results and races first
   insights: leagueInsightsSchema,
   tableReadAt: z.string().optional(), // when each source was actually read
   oddsReadAt: z.string().optional(),

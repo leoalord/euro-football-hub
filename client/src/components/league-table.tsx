@@ -1,5 +1,5 @@
-import type { Chance, LeagueData, StandingEntry } from "@shared/schema";
-import { formatDistanceToNow } from "date-fns";
+import type { Chance, ChanceMove, LeagueData, StandingEntry, TableChanges } from "@shared/schema";
+import { format, formatDistanceToNow } from "date-fns";
 
 export const COMP_COLORS: Record<string, string> = {
   "UCL": "bg-blue-600/20 text-blue-300 border-blue-500/30",
@@ -62,10 +62,42 @@ export function CompetitionBadges({ competitions }: { competitions?: StandingEnt
   );
 }
 
-function ChanceCell({ chance, kind, confirmed }: {
+/** "2026-12-19" as a date in the reader's calendar, not shifted by their time zone. */
+const savedDate = (day: string) => format(new Date(`${day}T00:00:00`), "EEE MMM d");
+
+/**
+ * Places get an arrow and chances a plus or minus, so the two can't be confused. Color says
+ * whether the move is good for the team.
+ */
+function MoveMark({ up, good, amount, label, places = false }: { up: boolean; good: boolean; amount?: number; label: string; places?: boolean }) {
+  const sign = places ? <span className="text-[9px] align-[1px]">{up ? "▲" : "▼"}</span> : amount ? (up ? "+" : "−") : up ? "↑" : "↓";
+  return (
+    <span className={`text-xs font-medium whitespace-nowrap ${good ? "text-emerald-400" : "text-orange-400"}`} title={label}>
+      <span aria-hidden="true">{sign}{amount}</span>
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
+/** Names the day the marks in the table compare with. Nothing without saved history. */
+export function ChangesNote({ changes }: { changes?: TableChanges }) {
+  if (!changes) return null;
+  const date = <time dateTime={changes.since} className="font-medium text-foreground">{savedDate(changes.since)}</time>;
+  return (
+    <p className="mb-2 text-[13px] text-muted-foreground" data-testid="changes-note">
+      {Object.keys(changes.teams).length > 0
+        ? <>Since {date}: <span className="whitespace-nowrap">▲▼ places,</span> <span className="whitespace-nowrap">+/− percentage points</span></>
+        : <>No place changes or big chance moves recorded since {date}</>}
+    </p>
+  );
+}
+
+function ChanceCell({ chance, kind, confirmed, move, since }: {
   chance?: Chance;
   kind: "title" | "relegation";
   confirmed?: StandingEntry["confirmed"];
+  move?: ChanceMove;
+  since?: string;
 }) {
   const cell = "text-right py-2 px-1 xl:px-2 tabular-nums whitespace-nowrap";
   if (confirmed) {
@@ -90,16 +122,35 @@ function ChanceCell({ chance, kind, confirmed }: {
     : chance.thin ? "Rough figure: few trades or a wide gap between buyers and sellers" : undefined;
   return (
     <td className={`${cell} ${color}`} title={note}>
+      {move && since && (
+        <span className="hidden sm:inline mr-1.5"><ChanceMark move={move} kind={kind} since={since} /></span>
+      )}
       {chance.label}{chance.thin && <span aria-label="rough figure">*</span>}
+      {move && since && (
+        <span className="block sm:hidden leading-none pb-0.5"><ChanceMark move={move} kind={kind} since={since} /></span>
+      )}
     </td>
   );
 }
 
-/** Every team in the league, with both chances on each row. */
-export function LeagueTable({ standings, detailed = false }: { standings: StandingEntry[]; detailed?: boolean }) {
+function ChanceMark({ move, kind, since }: { move: ChanceMove; kind: "title" | "relegation"; since: string }) {
+  const amount = move.points ? ` ${move.points} percentage points` : "";
+  return (
+    <MoveMark
+      up={move.up}
+      good={move.up === (kind === "title")}
+      amount={move.points}
+      label={`${move.up ? "Up" : "Down"}${amount}, from ${move.was} on ${savedDate(since)}`}
+    />
+  );
+}
+
+/** Every team in the league, with both chances on each row and what moved since the saved day. */
+export function LeagueTable({ standings, changes, detailed = false }: { standings: StandingEntry[]; changes?: TableChanges; detailed?: boolean }) {
   if (standings.length === 0) {
     return <p className="px-4 py-6 text-center text-base text-muted-foreground">The table is unavailable right now.</p>;
   }
+  const anyMoved = !!changes && standings.some(t => changes.teams[t.teamId]?.wasRank);
   const extra = "hidden md:table-cell text-center py-2 px-1 xl:px-2 tabular-nums text-muted-foreground";
   const head = "font-medium py-2 px-1 xl:px-2";
   return (
@@ -107,6 +158,7 @@ export function LeagueTable({ standings, detailed = false }: { standings: Standi
       <thead>
         <tr className="border-b border-border text-xs sm:text-[13px] text-muted-foreground">
           <th className={`${head} text-right w-8`}><abbr title="Position" className="no-underline">#</abbr></th>
+          {anyMoved && <th className="hidden sm:table-cell w-7 min-w-7 p-0"><span className="sr-only">Places moved</span></th>}
           <th className={`${head} text-left pl-2`}>Team</th>
           <th className={`${head} text-center`}><abbr title="Games played" className="no-underline">GP</abbr></th>
           {detailed && ["W", "D", "L", "GF", "GA"].map(h => <th key={h} className={`${head} hidden md:table-cell`}>{h}</th>)}
@@ -118,7 +170,19 @@ export function LeagueTable({ standings, detailed = false }: { standings: Standi
         </tr>
       </thead>
       <tbody>
-        {standings.map(team => (
+        {standings.map(team => {
+          const change = changes?.teams[team.teamId];
+          const places = change?.wasRank ? change.wasRank - team.rank : 0;
+          const placeMark = places !== 0 && (
+            <MoveMark
+              up={places > 0}
+              good={places > 0}
+              amount={Math.abs(places)}
+              places
+              label={`${places > 0 ? "Up" : "Down"} ${Math.abs(places)} ${Math.abs(places) === 1 ? "place" : "places"} since ${savedDate(changes!.since)}`}
+            />
+          );
+          return (
           <tr
             key={team.teamId}
             className="border-b border-border/40 last:border-0 hover:bg-accent/30"
@@ -126,14 +190,16 @@ export function LeagueTable({ standings, detailed = false }: { standings: Standi
           >
             <td className={`text-right py-2 px-1 xl:px-2 tabular-nums text-muted-foreground ${zoneClass(team.zone)}`} title={team.zone}>
               {team.rank}
+              {placeMark && <span className="block sm:hidden leading-none pb-0.5">{placeMark}</span>}
             </td>
+            {anyMoved && <td className="hidden sm:table-cell py-2 pl-0.5 pr-0 w-7 min-w-7 text-left">{placeMark}</td>}
             <td className="py-2 px-1 xl:px-2 pl-2 w-full max-w-0">
               <div className="flex items-center gap-2 min-w-0">
                 <img src={team.teamLogo} alt="" className="w-5 h-5 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
                 {/* On phones names wrap and badges sit underneath, so neither gets cut off. */}
                 <div className="min-w-0 sm:flex sm:items-center sm:gap-2">
                   <span className="block font-medium leading-snug text-foreground sm:truncate" title={team.teamName}>{team.teamName}</span>
-                  <span className={detailed ? "flex-shrink-0" : "flex-shrink-0 hidden sm:inline"}>
+                  <span className={detailed ? "flex-shrink-0" : "flex-shrink-0 hidden sm:inline lg:hidden xl:inline"}>
                     <CompetitionBadges competitions={team.activeCompetitions} />
                   </span>
                 </div>
@@ -150,10 +216,11 @@ export function LeagueTable({ standings, detailed = false }: { standings: Standi
             <td className={`text-center py-2 px-1 xl:px-2 hidden sm:table-cell`}>
               <FormIndicator form={team.recentForm} />
             </td>
-            <ChanceCell chance={team.titleChance} kind="title" confirmed={team.confirmed} />
-            <ChanceCell chance={team.relegationChance} kind="relegation" confirmed={team.confirmed} />
+            <ChanceCell chance={team.titleChance} kind="title" confirmed={team.confirmed} move={change?.title} since={changes?.since} />
+            <ChanceCell chance={team.relegationChance} kind="relegation" confirmed={team.confirmed} move={change?.relegation} since={changes?.since} />
           </tr>
-        ))}
+          );
+        })}
       </tbody>
     </table>
   );
@@ -192,6 +259,7 @@ export function TableKey({ league }: { league?: LeagueData }) {
         Title and Relegated are chances taken from prices on Kalshi, a prediction market. It is one source, not an
         average yet. Prices include a small margin, so a column can add up to more than it should. An asterisk (*) marks a rough
         figure from a market with few trades. A dash means there is no price reliable enough to show.
+        {" "}Moves in a chance are shown from 3 percentage points, or 10 for a rough figure.
         {hasPlayoff && " In Germany and France, 16th place goes to a relegation play-off."}
       </p>
     </div>
