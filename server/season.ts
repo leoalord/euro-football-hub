@@ -140,13 +140,13 @@ export function normalizeRoundName(raw: string | undefined, eventDate?: Date): s
   const s = canonicalize(raw || "");
 
   if (s) {
-    if (/knockout play/.test(s) || (/(^| )play.?offs?$/.test(s) && !/league/.test(s))) {
+    if (/knockout (round )?play/.test(s) || (/(^| )play.?offs?$/.test(s) && !/league/.test(s))) {
       return "Knockout Playoff";
     }
     if (/round of 16|last 16|r16|eighth/.test(s)) return "Round of 16";
     if (/quarter/.test(s)) return "Quarter-finals";
     if (/semi/.test(s)) return "Semi-finals";
-    if (/(^| )finals?$/.test(s) && !/quarter|semi/.test(s)) return "Final";
+    if (/(^| )finals?($| \|)/.test(s)) return "Final";
     if (GROUP_STAGE_ALIASES.some(a => s.includes(a)) || /^group [a-h]$/.test(s)) return "Group Stage";
     if (s === "league" || LEAGUE_PHASE_ALIASES.some(a => s.includes(a))) return "League Phase";
     if (/qualif/.test(s)) return "Qualifying";
@@ -234,9 +234,13 @@ export function resolveDomesticRound(
   return upcomingCount > 0 ? "Upcoming" : "TBD";
 }
 
-export function leaguePhaseZone(rank: number): { zone?: string; zoneColor?: string } {
+/**
+ * Places in a 36-team league phase. Until every match is played these are only
+ * positions, so nothing may say a team has qualified or gone out.
+ */
+export function leaguePhaseZone(rank: number, finished: boolean): { zone?: string; zoneColor?: string } {
   if (rank <= 0) return {};
-  if (rank <= 8) return { zone: "R16", zoneColor: "#1a56db" };
-  if (rank <= 24) return { zone: "Playoff", zoneColor: "#d97706" };
-  return { zone: "Out", zoneColor: "#64748b" };
+  if (rank <= 8) return { zone: finished ? "R16" : "Top 8", zoneColor: "#1a56db" };
+  if (rank <= 24) return { zone: finished ? "Playoff" : "9-24", zoneColor: "#d97706" };
+  return { zone: finished ? "Out" : "25-36", zoneColor: "#64748b" };
 }

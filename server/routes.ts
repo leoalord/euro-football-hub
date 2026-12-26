@@ -4,6 +4,9 @@ import { LEAGUES, EURO_CUP_CONFIG, leagueSlugs, type LeagueSlug } from "@shared/
 import { fetchAllLeagues, fetchLeagueData, fetchBBCNews } from "./espn";
 import { fetchAllEuropeanCups, fetchEuropeanCupData } from "./european-cups";
 import { fetchAllDomesticCups } from "./domestic-cups";
+import { fetchUpdates } from "./updates";
+import { withoutRepeats } from "./news";
+import { fetchHistory, historyEnabled, recordSnapshots } from "./history";
 
 function setApiCacheHeaders(res: Response) {
   // Server memory cache is the source of truth; don't let browsers keep a
@@ -20,10 +23,10 @@ export async function registerRoutes(
   app.get("/api/dashboard", async (_req, res) => {
     try {
       setApiCacheHeaders(res);
-      const leagues = await fetchAllLeagues();
+      const leagues = withoutRepeats(await fetchAllLeagues());
       res.json({
         leagues,
-        lastUpdated: new Date().toISOString(),
+        lastUpdated: leagues.map(l => l.tableReadAt).filter(Boolean).sort()[0],
       });
     } catch (error) {
       console.error("Dashboard fetch error:", error);
@@ -46,6 +49,37 @@ export async function registerRoutes(
     } catch (error) {
       console.error(`League fetch error for ${slug}:`, error);
       res.status(500).json({ error: "Failed to fetch league data" });
+    }
+  });
+
+  // Saved daily chances and table positions for one league
+  app.get("/api/history/:slug", async (req, res) => {
+    const slug = req.params.slug as LeagueSlug;
+    if (!leagueSlugs.includes(slug)) {
+      res.status(404).json({ error: "League not found" });
+      return;
+    }
+    if (!historyEnabled()) {
+      res.status(503).json({ error: "History is not set up" });
+      return;
+    }
+    try {
+      setApiCacheHeaders(res);
+      res.json(await fetchHistory(slug));
+    } catch (error) {
+      console.error(`History fetch error for ${slug}:`, error);
+      res.status(500).json({ error: "Failed to fetch history" });
+    }
+  });
+
+  // Written updates and when the next ones are due
+  app.get("/api/updates", async (_req, res) => {
+    try {
+      setApiCacheHeaders(res);
+      res.json(await fetchUpdates());
+    } catch (error) {
+      console.error("Updates fetch error:", error instanceof Error ? error.message : error);
+      res.status(500).json({ error: "Failed to fetch updates" });
     }
   });
 
@@ -116,11 +150,12 @@ export async function warmCaches(): Promise<void> {
   const started = Date.now();
   console.log("[cache] warming...");
   try {
-    await Promise.all([
+    const [leagues] = await Promise.all([
       fetchAllLeagues(),
       fetchAllEuropeanCups(),
       fetchBBCNews(),
     ]);
+    await recordSnapshots(leagues);
     await fetchAllDomesticCups();
     console.log(`[cache] warm complete in ${Date.now() - started}ms`);
   } catch (error) {

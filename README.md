@@ -8,8 +8,9 @@ A real-time dashboard tracking the top 5 European football leagues — Premier L
 - **Relegation Battle** — teams near the drop zone with gap-to-safety tracking
 - **Form Indicators** — last 5 results (W/D/L dots) for every team
 - **Competition Badges** — shows which teams are still in UCL, UEL, UECL, and domestic cups (FA Cup, DFB-Pokal, Coppa Italia, Copa del Rey, Coupe de France)
-- **Betting Odds** — DraftKings moneylines on upcoming matches
-- **Upset Detection** — flags results that went against the pre-match favorite
+- **Betting Odds** — home, draw and away chances on upcoming matches, from DraftKings odds
+- **Recent changes** — places gained or lost and meaningful moves in title and relegation chances, against a named day about a week earlier (needs saved history)
+- **Results by importance** — the latest results (a whole round, or the new matches and the last round while a weekend is under way) ranked by surprise, effect on the races and drama, with a short reason taken from the data (`server/ranking.ts`)
 - **Auto-refresh** — 5-minute cache during match hours, 30-minute off-peak; stale data is served instantly while a background refresh runs
 - **League Detail Pages** — full standings table, upcoming fixtures, recent results, news
 
@@ -18,7 +19,7 @@ A real-time dashboard tracking the top 5 European football leagues — Premier L
 - **Frontend:** React 18 + Vite + Tailwind CSS + shadcn/ui
 - **Backend:** Express 5 (Node.js)
 - **Data:** ESPN public API (no auth needed) + BBC Sport RSS
-- **Odds:** DraftKings (via ESPN) + Oddschecker (hardcoded title odds)
+- **Odds:** DraftKings (via ESPN) for matches, Kalshi for title and relegation chances
 
 ## Local Development
 
@@ -83,11 +84,32 @@ A `vercel.json` is included. Note that Vercel uses serverless functions, so the 
 
 - **Standings, matches, form, zones:** ESPN public API (`site.api.espn.com`)
 - **Match odds:** DraftKings via ESPN (available for EPL, Bundesliga, Serie A, Ligue 1)
-- **Title odds:** Oddschecker (hardcoded snapshot — update in `server/espn.ts` → `TITLE_ODDS`)
+- **Title and relegation chances:** Kalshi prediction markets, read automatically (`server/kalshi.ts`). A chance without a reliable price shows as a dash
 - **News:** ESPN + BBC Sport RSS feed
 - **Competition tracking:** ESPN scoreboard API scanned daily across domestic cups and European tournaments
 
 No API keys required. All data sources are public.
+
+## Usage numbers
+
+The live site counts visits with Umami. The server adds its script only when `UMAMI_URL` and `UMAMI_WEBSITE_ID` are set, so local runs count nothing.
+
+To see the numbers, open your Umami dashboard (the address in `UMAMI_URL`), choose this website, and look at:
+
+- **Pages** for page views. Each `#/` page is counted automatically.
+- **Events** for these actions. Open an event to see its details.
+
+| Event | Sent when | Details |
+|---|---|---|
+| `league-jump` | a league is chosen in the top bar | `league` |
+| `league-page` | a full league page opens | `league` |
+| `cup-page` | a cup page opens | `cup` |
+| `news-click` | a news link is followed | `league`, `site` |
+| `update-source-click` | a source link in an update is followed | `competition`, `site` |
+| `panel-scroll` | a league's side panel is first scrolled, once per page view (wide screens) | `league` |
+| `panel-open` | on a phone, a league's fixtures and headlines are opened | `league` |
+
+Details hold only a league or cup name and a link's site, such as `espn.com`. If you add an event in `client/src/lib/analytics.ts`, update the privacy page too.
 
 ## Caching
 
@@ -118,9 +140,15 @@ TTL is still 5 minutes during typical European match hours (10:00–23:00 UTC) a
 └── dist/                # Build output (gitignored)
 ```
 
-## Updating Title Odds
+## Notes under the tables
 
-Title odds are hardcoded in `server/espn.ts` in the `TITLE_ODDS` constant. Update the percentages periodically from Oddschecker or your preferred odds source. Teams below 5% implied probability are filtered out of the title contender highlighting.
+Some things the numbers can't show, such as a pending ruling. The first ones are in `HAND_NOTES` in `server/notes.ts`. On the live server the update agent checks them once a day after 08:00 UTC, and can reword, remove or add one.
+
+- A change needs a page on a trusted news site, confirmed by a second check. AI-written notes are labeled.
+- Every note has an end date. In its last two days the agent can renew it for a week, but only with a page confirming it still holds. Otherwise it disappears.
+- The agent never takes points off a team. A deduction ESPN's table leaves out still needs a person to add `deducted`. The agent can remove one that no longer holds.
+- Editing a note in `HAND_NOTES` overrules the agent's version of it.
+- Each check costs one or two paid OpenAI calls and counts toward the daily limit in `server/updates.ts`. It is saved in the `site_updates` table with the scope `notes`.
 
 ---
 

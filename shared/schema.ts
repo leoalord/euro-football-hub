@@ -27,16 +27,26 @@ export const EURO_COMPS = ["uefa.champions", "uefa.europa", "uefa.europa.conf"];
 
 // League configuration
 export const LEAGUES = {
-  "eng.1": { name: "Premier League", country: "England", flag: "🏴󠁧󠁢󠁥󠁮󠁧󠁿", color: "#3d195b", uclSpots: 4, europaSpots: 1, confSpots: 1, relegationSpots: 3, totalGames: 38, logo: "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/23.png" },
-  "ger.1": { name: "Bundesliga", country: "Germany", flag: "🇩🇪", color: "#d3010c", uclSpots: 4, europaSpots: 1, confSpots: 1, relegationSpots: 2, totalGames: 34, logo: "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/10.png" },
-  "ita.1": { name: "Serie A", country: "Italy", flag: "🇮🇹", color: "#024494", uclSpots: 4, europaSpots: 1, confSpots: 1, relegationSpots: 3, totalGames: 38, logo: "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/12.png" },
-  "esp.1": { name: "La Liga", country: "Spain", flag: "🇪🇸", color: "#ee8707", uclSpots: 4, europaSpots: 1, confSpots: 1, relegationSpots: 3, totalGames: 38, logo: "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/15.png" },
-  "fra.1": { name: "Ligue 1", country: "France", flag: "🇫🇷", color: "#091c3e", uclSpots: 3, europaSpots: 1, confSpots: 1, relegationSpots: 3, totalGames: 34, logo: "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/9.png" },
+  "eng.1": { name: "Premier League", country: "England", flag: "🏴󠁧󠁢󠁥󠁮󠁧󠁿", color: "#3d195b", relegationSpots: 3, relegationPlayoff: false, totalGames: 38, logo: "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/23.png" },
+  "ger.1": { name: "Bundesliga", country: "Germany", flag: "🇩🇪", color: "#d3010c", relegationSpots: 2, relegationPlayoff: true, totalGames: 34, logo: "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/10.png" },
+  "ita.1": { name: "Serie A", country: "Italy", flag: "🇮🇹", color: "#024494", relegationSpots: 3, relegationPlayoff: false, totalGames: 38, logo: "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/12.png" },
+  "esp.1": { name: "La Liga", country: "Spain", flag: "🇪🇸", color: "#ee8707", relegationSpots: 3, relegationPlayoff: false, totalGames: 38, logo: "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/15.png" },
+  "fra.1": { name: "Ligue 1", country: "France", flag: "🇫🇷", color: "#091c3e", relegationSpots: 2, relegationPlayoff: true, totalGames: 34, logo: "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/9.png" },
 } as const;
 
 export type LeagueSlug = keyof typeof LEAGUES;
 
 export const leagueSlugs = Object.keys(LEAGUES) as LeagueSlug[];
+
+// One source's reading of how likely something is
+export const chanceSchema = z.object({
+  pct: z.number(), // 0-100, full precision
+  label: z.string(), // what to show: "79%", "<1%", "<4%"
+  upperBound: z.boolean().optional(), // the source only supports "less than"
+  thin: z.boolean().optional(), // few trades or a wide spread behind it
+});
+
+export type Chance = z.infer<typeof chanceSchema>;
 
 // Standing entry
 export const standingEntrySchema = z.object({
@@ -60,9 +70,9 @@ export const standingEntrySchema = z.object({
   gamesRemaining: z.number().optional(),
   ppg: z.number().optional(), // points per game
   maxPossiblePoints: z.number().optional(), // theoretical max
-  isTitleContender: z.boolean().optional(), // team is a realistic title contender
-  titleOdds: z.string().optional(), // implied probability of winning the title, e.g. "82%"
-  relegationOdds: z.string().optional(), // implied probability of being relegated, e.g. "43%"
+  titleChance: chanceSchema.optional(), // absent = no reliable number
+  relegationChance: chanceSchema.optional(),
+  confirmed: z.enum(["champions", "relegated"]).optional(), // mathematically certain
   activeCompetitions: z.array(z.object({
     slug: z.string(),
     name: z.string(),
@@ -83,10 +93,21 @@ export const matchOddsSchema = z.object({
   overUnder: z.number().optional(),
   favorite: z.string().optional(), // "home", "away", "toss-up"
   provider: z.string().optional(),
+  homePct: z.number().optional(), // win chance in normal time, bookmaker margin removed
+  drawPct: z.number().optional(),
+  awayPct: z.number().optional(),
   details: z.string().optional(), // ESPN summary like "LIV +110"
 });
 
 export type MatchOdds = z.infer<typeof matchOddsSchema>;
+
+// Why a match is ranked where it is, built only from data
+export const matchReasonSchema = z.object({
+  kind: z.enum(["surprise", "table", "chance", "late", "rivals", "position"]),
+  text: z.string(),
+});
+
+export type MatchReason = z.infer<typeof matchReasonSchema>;
 
 // Match/fixture
 export const matchSchema = z.object({
@@ -113,8 +134,10 @@ export const matchSchema = z.object({
     rank: z.number().optional(),
   }),
   odds: matchOddsSchema.optional(),
-  isUpset: z.boolean().optional(), // result went against the favorite
-  upsetDetails: z.string().optional(),
+  timeTbc: z.boolean().optional(), // the date is set but the kickoff time is a placeholder
+  lateGoal: z.object({ kind: z.enum(["winner", "equalizer"]), clock: z.string() }).optional(), // from the 85th minute
+  importance: z.number().optional(), // ranking score, only comparable within one list
+  reason: matchReasonSchema.optional(),
 });
 
 export type Match = z.infer<typeof matchSchema>;
@@ -129,30 +152,50 @@ export const articleSchema = z.object({
   imageUrl: z.string().optional(),
   source: z.string(),
   type: z.string(),
+  teamIds: z.array(z.string()).optional(),
+  eventId: z.string().optional(), // the match a story is about
 });
 
 export type Article = z.infer<typeof articleSchema>;
 
-// Smart battle group - used for title race, European spots, relegation
-export const battleGroupSchema = z.object({
-  type: z.enum(["european", "relegation"]),
-  label: z.string(),
-  teams: z.array(standingEntrySchema),
-  gapFromTarget: z.number().optional(), // gap from 1st (title) or safety line (relegation)
-  insight: z.string().optional(), // generated insight text
-  isCompetitive: z.boolean(), // is this a real fight or wrapped up?
+/** Stories shown per league on the main page. */
+export const HEADLINES = 6;
+
+// Plain facts worked out from the table
+export const leagueInsightsSchema = z.object({
+  title: z.string().optional(),
+  europe: z.string().optional(),
+  relegation: z.string().optional(),
+  notes: z.array(z.object({ teamName: z.string(), column: z.enum(["points", "relegation"]), text: z.string(), url: z.string(), byAi: z.boolean().optional() })).optional(), // context the numbers can't show, e.g. a pending ruling
 });
 
-export type BattleGroup = z.infer<typeof battleGroupSchema>;
+export type LeagueInsights = z.infer<typeof leagueInsightsSchema>;
 
-// Upcoming fixture with context
-export const upcomingFixtureSchema = z.object({
-  match: matchSchema,
-  significance: z.string().optional(), // "title clash", "relegation six-pointer", etc.
-  isCloseOdds: z.boolean().optional(), // exciting matchup based on odds
+// How far a chance moved since the comparison day
+export const chanceMoveSchema = z.object({
+  was: z.string(), // the figure shown that day: "42%", "<4%"
+  up: z.boolean(),
+  points: z.number().optional(), // absent when either figure is only a limit
 });
 
-export type UpcomingFixture = z.infer<typeof upcomingFixtureSchema>;
+export type ChanceMove = z.infer<typeof chanceMoveSchema>;
+
+export const teamChangeSchema = z.object({
+  wasRank: z.number().optional(), // absent = same place
+  title: chanceMoveSchema.optional(),
+  relegation: chanceMoveSchema.optional(),
+});
+
+export type TeamChange = z.infer<typeof teamChangeSchema>;
+
+// Moves in the table since a saved day, usually a week ago
+export const tableChangesSchema = z.object({
+  since: z.string(), // the saved day, e.g. "2026-12-26"
+  daysAgo: z.number(),
+  teams: z.record(teamChangeSchema), // by team ID; a team without a saved row is left out
+});
+
+export type TableChanges = z.infer<typeof tableChangesSchema>;
 
 // Full league data response
 export const leagueDataSchema = z.object({
@@ -164,10 +207,13 @@ export const leagueDataSchema = z.object({
   standings: z.array(standingEntrySchema),
   recentMatches: z.array(matchSchema),
   upcomingMatches: z.array(matchSchema),
-  news: z.array(articleSchema),
-  battles: z.array(battleGroupSchema).optional(),
-  oddsSource: z.string().optional(), // "kalshi" or "fallback"
-  lastUpdated: z.string(),
+  latestResults: z.array(matchSchema), // the latest round, most important first
+  nextMatches: z.array(matchSchema), // live games, then the next round, most at stake first
+  changes: tableChangesSchema.optional(), // absent = no saved day to compare with
+  news: z.array(articleSchema), // most relevant to results and races first
+  insights: leagueInsightsSchema,
+  tableReadAt: z.string().optional(), // when each source was actually read
+  oddsReadAt: z.string().optional(),
 });
 
 export type LeagueData = z.infer<typeof leagueDataSchema>;
@@ -175,7 +221,7 @@ export type LeagueData = z.infer<typeof leagueDataSchema>;
 // Dashboard overview (all leagues)
 export const dashboardSchema = z.object({
   leagues: z.array(leagueDataSchema),
-  lastUpdated: z.string(),
+  lastUpdated: z.string().optional(), // oldest table shown
 });
 
 export type DashboardData = z.infer<typeof dashboardSchema>;
@@ -216,11 +262,8 @@ export const cupTieSchema = z.object({
   aggregateNote: z.string().optional(), // "Arsenal advance 3-1 on aggregate"
   winner: z.string().optional(), // team ID of winner, if decided
   isComplete: z.boolean(),
-  team1TournamentOdds: z.number().nullable().optional(), // Kalshi win-tournament %
-  team2TournamentOdds: z.number().nullable().optional(),
-  team1AdvanceOdds: z.number().nullable().optional(), // % chance to advance from this tie
-  team2AdvanceOdds: z.number().nullable().optional(),
-  advanceOddsSource: z.enum(["kalshi", "implied", "none"]).optional(),
+  team1AdvanceOdds: z.number().optional(), // Kalshi % to go through, only from a market on this tie
+  team2AdvanceOdds: z.number().optional(),
 });
 
 export type CupTie = z.infer<typeof cupTieSchema>;
@@ -237,7 +280,7 @@ export type CupRound = z.infer<typeof cupRoundSchema>;
 // Tournament favorites ranking
 export const cupFavoriteSchema = z.object({
   team: cupTeamSchema,
-  tournamentOdds: z.number(), // 0-100%
+  chance: chanceSchema.optional(), // absent = no reliable number
   isEliminated: z.boolean(),
   eliminatedBy: z.string().optional(), // team name that knocked them out
 });
@@ -289,8 +332,7 @@ export const europeanCupDataSchema = z.object({
   rounds: z.array(cupRoundSchema),
   leaguePhase: cupLeaguePhaseSchema.optional(),
   favorites: z.array(cupFavoriteSchema),
-  oddsSource: z.string().optional(), // "kalshi" or "none"
-  lastUpdated: z.string(),
+  lastUpdated: z.string(), // when the fixtures were read
 });
 
 export type EuropeanCupData = z.infer<typeof europeanCupDataSchema>;
@@ -321,8 +363,7 @@ export const domesticCupMatchSchema = z.object({
   }),
   note: z.string().optional(), // e.g. "advances 5-3 on penalties"
   round: z.string().optional(), // e.g. "Quarter-Final"
-  homeOdds: z.number().optional(), // implied match win % derived from tournament winner odds
-  awayOdds: z.number().optional(),
+  odds: matchOddsSchema.optional(), // bookmaker odds for this match
 });
 
 export type DomesticCupMatch = z.infer<typeof domesticCupMatchSchema>;
@@ -331,7 +372,7 @@ export type DomesticCupMatch = z.infer<typeof domesticCupMatchSchema>;
 export const domesticCupFavoriteSchema = z.object({
   teamName: z.string(),
   teamLogo: z.string().optional(),
-  probability: z.number(), // 0-100
+  chance: chanceSchema.optional(), // absent = no reliable number
   isEliminated: z.boolean(),
 });
 
@@ -367,7 +408,30 @@ export const DOMESTIC_CUP_CONFIG: Record<string, { name: string; shortName: stri
   "eng.fa": { name: "FA Cup", shortName: "FA", espnSlug: "eng.fa", country: "England", countryFlag: "🏴󠁧󠁢󠁥󠁮󠁧󠁿", leagueSlug: "eng.1", logo: "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/40.png", kalshiTicker: "KXFACUP" },
   "eng.league_cup": { name: "Carabao Cup", shortName: "CC", espnSlug: "eng.league_cup", country: "England", countryFlag: "🏴󠁧󠁢󠁥󠁮󠁧󠁿", leagueSlug: "eng.1", logo: "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/41.png", kalshiTicker: "KXEFLCUP" },
   "ger.dfb_pokal": { name: "DFB-Pokal", shortName: "DFB", espnSlug: "ger.dfb_pokal", country: "Germany", countryFlag: "🇩🇪", leagueSlug: "ger.1", logo: "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/2061.png", kalshiTicker: "KXDFBPOKAL" },
-  "ita.coppa_italia": { name: "Coppa Italia", shortName: "CI", espnSlug: "ita.coppa_italia", country: "Italy", countryFlag: "🇮🇹", leagueSlug: "ita.1", logo: "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/2192.png", kalshiTicker: "KXCOPPAITALIA" },
+  "ita.coppa_italia": { name: "Coppa Italia", shortName: "CI", espnSlug: "ita.coppa_italia", country: "Italy", countryFlag: "🇮🇹", leagueSlug: "ita.1", logo: "https://a.espncdn.com/i/leaguelogos/soccer/500/2192.png", kalshiTicker: "KXCOPPAITALIA" },
   "esp.copa_del_rey": { name: "Copa del Rey", shortName: "CdR", espnSlug: "esp.copa_del_rey", country: "Spain", countryFlag: "🇪🇸", leagueSlug: "esp.1", logo: "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/80.png", kalshiTicker: "KXCOPADELREY" },
   "fra.coupe_de_france": { name: "Coupe de France", shortName: "CdF", espnSlug: "fra.coupe_de_france", country: "France", countryFlag: "🇫🇷", leagueSlug: "fra.1", logo: "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/182.png", kalshiTicker: "KXCOUPEDEFRANCE" },
 };
+
+/** Written updates that follow a set of games, keyed by competition slug. */
+export const UPDATE_KINDS = ["title", "europe", "relegation", "surprise", "goals", "red_card", "injury", "chances", "news"] as const;
+export type UpdateKind = (typeof UPDATE_KINDS)[number];
+
+export interface UpdateItem {
+  kind?: UpdateKind;
+  lead?: string; // a few words shown in bold
+  text: string;
+  sourceUrl?: string; // absent = taken from the results, table and chances shown on the site
+}
+
+export interface SiteUpdate {
+  headline: string;
+  items: UpdateItem[];
+  publishedAt: string;
+  games: number;
+}
+
+export interface SiteUpdates {
+  updates: Record<string, SiteUpdate>;
+  next: Record<string, string>; // when the next one is due
+}

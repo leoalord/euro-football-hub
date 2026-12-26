@@ -84,8 +84,9 @@ assert(resolveDomesticRound([], 1, 0) === "Upcoming", "single posted fixture is 
 assert(resolveDomesticRound([], 0, 1) === "Final", "one completed leftover cluster can be the Final");
 assert(resolveDomesticRound([], 16, 0) === "Round of 32", "large upcoming field uses counts");
 
-assert(leaguePhaseZone(1).zone === "R16", "top 8 go to R16");
-assert(leaguePhaseZone(16).zone === "Playoff", "9-24 playoff");
-assert(leaguePhaseZone(30).zone === "Out", "25-36 out");
+assert(leaguePhaseZone(1, true).zone === "R16", "top 8 go to R16");
+assert(leaguePhaseZone(16, true).zone === "Playoff", "9-24 playoff");
+assert(leaguePhaseZone(30, true).zone === "Out", "25-36 out");
+assert(leaguePhaseZone(30, false).zone === "25-36", "nobody is out while matches remain");
 
 console.log("season tests passed");

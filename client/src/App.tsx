@@ -1,4 +1,4 @@
-import { Switch, Route, Router } from "wouter";
+import { Switch, Route, Router, useLocation } from "wouter";
 import { useHashLocation } from "wouter/use-hash-location";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -7,17 +7,22 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import Dashboard from "@/pages/dashboard";
 import LeagueDetail from "@/pages/league-detail";
 import EuropeanCups from "@/pages/european-cups";
+import Privacy from "@/pages/privacy";
 import NotFound from "@/pages/not-found";
 import { useEffect } from "react";
 
 
 function AppRouter() {
+  const [path] = useLocation();
+  // Every page opens at the top, not where the last one was scrolled to
+  useEffect(() => { window.scrollTo(0, 0); }, [path]);
   return (
     <Switch>
       <Route path="/" component={Dashboard} />
       <Route path="/league/:slug" component={LeagueDetail} />
       <Route path="/cups" component={EuropeanCups} />
       <Route path="/cup/:slug" component={EuropeanCups} />
+      <Route path="/privacy" component={Privacy} />
       <Route component={NotFound} />
     </Switch>
   );
