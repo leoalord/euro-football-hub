@@ -1,5 +1,5 @@
 import { useCachedQuery } from "@/hooks/use-cached-query";
-import { COMPETITIONS, type EuropeanCupData, type CupTie, type CupRound, type CupFavorite, type CupMatch, type CupLeaguePhase, type CupStandingRow, type DomesticCupData, type DomesticCupMatch, type DomesticCupFavorite } from "@shared/schema";
+import { COMPETITIONS, type Chance, type EuropeanCupData, type CupTie, type CupRound, type CupFavorite, type CupMatch, type CupLeaguePhase, type CupStandingRow, type DomesticCupData, type DomesticCupMatch, type DomesticCupFavorite } from "@shared/schema";
 import { Link, useRoute, useLocation } from "wouter";
 import { RefreshCw, Trophy, ArrowLeft, ChevronRight, Clock, Check, Swords, Crown, Minus, Globe, Flag, List, GitBranch } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { track } from "@/lib/analytics";
+import { ChanceLabel } from "@/components/league-table";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
 import { formatDistanceToNow, format, isToday, isTomorrow } from "date-fns";
 import { useState, useRef, useEffect, useCallback } from "react";
@@ -210,6 +211,8 @@ function RoundSection({ round, theme }: { round: CupRound; theme: typeof COMP_TH
   );
 }
 
+const kalshiNote = (shown: { chance?: Chance }[]) => (shown.some(f => f.chance?.thin) ? "via Kalshi, * low trading" : "via Kalshi");
+
 // ---- Tournament Favorites ----
 function FavoritesPanel({ favorites, theme, shortName }: { favorites: CupFavorite[]; theme: typeof COMP_THEMES["UCL"]; shortName: string }) {
   const activeFavs = favorites.filter(f => !f.isEliminated && f.chance);
@@ -221,7 +224,7 @@ function FavoritesPanel({ favorites, theme, shortName }: { favorites: CupFavorit
         <div className="flex items-center gap-2">
           <Crown className={`w-3.5 h-3.5 ${theme.accent}`} />
           <span className="text-[13px] font-medium text-muted-foreground">Win {shortName}</span>
-          <span className="text-xs text-muted-foreground ml-auto">via Kalshi</span>
+          <span className="text-xs text-muted-foreground ml-auto">{kalshiNote(activeFavs)}</span>
         </div>
       </div>
       <div className="divide-y divide-border/50">
@@ -234,7 +237,7 @@ function FavoritesPanel({ favorites, theme, shortName }: { favorites: CupFavorit
             <span className="text-[13px] font-medium text-foreground flex-1 truncate">{fav.team.name}</span>
             <div className="flex items-center gap-1.5">
               <div className={`h-1.5 rounded-full ${theme.accentBg.replace("/15", "/40")}`} style={{ width: `${Math.max(fav.chance!.pct * 1.5, 2)}px` }} />
-              <span className={`text-[13px] font-semibold tabular-nums ${theme.accent}`}>{fav.chance!.label}</span>
+              <span className={`text-[13px] font-semibold tabular-nums ${theme.accent}`}><ChanceLabel chance={fav.chance!} /></span>
             </div>
           </div>
         ))}
@@ -479,6 +482,7 @@ function CompetitionOverview({ cup, headline }: { cup: EuropeanCupData; headline
           <div className="flex items-center gap-2 mb-2">
             <Crown className={`w-3.5 h-3.5 ${theme.accent}`} />
             <span className="text-[13px] font-medium text-muted-foreground">Favorites</span>
+            <span className="text-xs text-muted-foreground ml-auto">{kalshiNote(topFavs)}</span>
           </div>
           <div className="space-y-1">
             {topFavs.map((fav, i) => (
@@ -488,7 +492,7 @@ function CompetitionOverview({ cup, headline }: { cup: EuropeanCupData; headline
                   <img src={fav.team.logo} alt="" className="w-3.5 h-3.5 object-contain" loading="lazy" crossOrigin="anonymous" />
                 )}
                 <span className="text-xs text-foreground/80 flex-1 truncate">{fav.team.name}</span>
-                <span className={`text-xs font-semibold tabular-nums ${theme.accent}`}>{fav.chance!.label}</span>
+                <span className={`text-xs font-semibold tabular-nums ${theme.accent}`}><ChanceLabel chance={fav.chance!} /></span>
               </div>
             ))}
           </div>
@@ -1009,7 +1013,7 @@ function DomesticCupDetail({ cup }: { cup: DomesticCupData }) {
                 <div className="flex items-center gap-2">
                   <Crown className="w-3.5 h-3.5 text-amber-400" />
                   <span className="text-[13px] font-medium text-muted-foreground">Win {cup.shortName}</span>
-                  <span className="text-xs text-muted-foreground ml-auto">via Kalshi</span>
+                  <span className="text-xs text-muted-foreground ml-auto">{kalshiNote(activeFavs)}</span>
                 </div>
               </div>
               <div className="divide-y divide-border/50">
@@ -1022,7 +1026,7 @@ function DomesticCupDetail({ cup }: { cup: DomesticCupData }) {
                     <span className="text-[13px] font-medium text-foreground flex-1 truncate">{fav.teamName}</span>
                     <div className="flex items-center gap-1.5">
                       <div className="h-1.5 rounded-full bg-amber-500/30" style={{ width: `${Math.max(fav.chance!.pct * 1.5, 2)}px` }} />
-                      <span className="text-[13px] font-semibold tabular-nums text-amber-400">{fav.chance!.label}</span>
+                      <span className="text-[13px] font-semibold tabular-nums text-amber-400"><ChanceLabel chance={fav.chance!} /></span>
                     </div>
                   </div>
                 ))}
@@ -1222,7 +1226,7 @@ function DomesticCupCard({ cup }: { cup: DomesticCupData }) {
           <div className="flex items-center gap-2 mb-2">
             <Crown className="w-3.5 h-3.5 text-amber-400" />
             <span className="text-[13px] font-medium text-muted-foreground">Win {cup.shortName}</span>
-            <span className="text-xs text-muted-foreground ml-auto">via Kalshi</span>
+            <span className="text-xs text-muted-foreground ml-auto">{kalshiNote(cup.favorites.filter(f => !f.isEliminated && f.chance).slice(0, 5))}</span>
           </div>
           <div className="space-y-1">
             {cup.favorites.filter(f => !f.isEliminated && f.chance).slice(0, 5).map((fav, i) => (
@@ -1232,7 +1236,7 @@ function DomesticCupCard({ cup }: { cup: DomesticCupData }) {
                   <img src={fav.teamLogo} alt="" className="w-3.5 h-3.5 object-contain" loading="lazy" crossOrigin="anonymous" />
                 )}
                 <span className="text-xs text-foreground/80 flex-1 truncate">{fav.teamName}</span>
-                <span className="text-xs font-semibold tabular-nums text-amber-400">{fav.chance!.label}</span>
+                <span className="text-xs font-semibold tabular-nums text-amber-400"><ChanceLabel chance={fav.chance!} /></span>
               </div>
             ))}
           </div>

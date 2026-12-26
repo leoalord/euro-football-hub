@@ -294,7 +294,11 @@ export default function LeagueDetail() {
           <TabsContent value="results" className="mt-4">
             {data.recentMatches.length > 0 ? (
               <>
-                <MatchGroup title="Latest results, biggest first" matches={data.latestResults} />
+                <MatchGroup
+                  title={data.latestResults.some(m => m.earlierRound) ? "New round, biggest first" : "Latest results, biggest first"}
+                  matches={data.latestResults.filter(m => !m.earlierRound)}
+                />
+                <MatchGroup title="Last round, biggest first" matches={data.latestResults.filter(m => m.earlierRound)} />
                 <MatchGroup title="Earlier" matches={earlier} />
               </>
             ) : (

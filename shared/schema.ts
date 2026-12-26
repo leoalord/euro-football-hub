@@ -137,6 +137,7 @@ export const matchSchema = z.object({
   timeTbc: z.boolean().optional(), // the date is set but the kickoff time is a placeholder
   lateGoal: z.object({ kind: z.enum(["winner", "equalizer"]), clock: z.string() }).optional(), // from the 85th minute
   importance: z.number().optional(), // ranking score, only comparable within one list
+  earlierRound: z.boolean().optional(), // listed with the latest results, but from before the newest round
   reason: matchReasonSchema.optional(),
 });
 

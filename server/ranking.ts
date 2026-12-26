@@ -380,13 +380,15 @@ export function rankResults({ slug, standings, finished, scheduled = [], live = 
     after = before;
     // Where a team stands "now" is only true of the newest batch
     const claims = { sure, newest: i === 0, whole: batch.length * 2 === standings.length, dockedSince };
-    return batch.map(match => scoreResult(match, tables, edges, claims, standings, history));
+    return batch.map(match => ({ ...scoreResult(match, tables, edges, claims, standings, history), age: i }));
   });
 
+  // A new round leads from its first finished match, and is ranked within itself
   return scored
-    .sort((a, b) => b.score - a.score || kickoff(b.match) - kickoff(a.match) || a.match.id.localeCompare(b.match.id))
-    .map(({ match, score, reason }, i) => ({
+    .sort((a, b) => a.age - b.age || b.score - a.score || kickoff(b.match) - kickoff(a.match) || a.match.id.localeCompare(b.match.id))
+    .map(({ match, score, reason, age }, i) => ({
       ...match,
+      earlierRound: age > 0 || undefined,
       importance: Math.round(score * 10) / 10,
       reason: i < RESULTS_WITH_REASON || (reason && STANDS_ALONE.includes(reason.kind)) ? reason : undefined,
     }));

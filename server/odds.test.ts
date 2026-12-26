@@ -28,6 +28,9 @@ test("wide markets are dropped and thin ones flagged", () => {
   assert.equal(marketChance(mkt("0.3000", "0.1000", "0.6000")), null);
   assert.equal(marketChance(mkt("0.5000", "0.4900", "0.5100", "12"))?.thin, true);
   assert.equal(marketChance(mkt("0.5000", "0.4900", "0.5100"))?.thin, undefined);
+  // An upper limit nobody has traded at is just as rough
+  assert.deepEqual(marketChance(mkt("0.0000", "0.0000", "0.0400", "0")), { pct: 2, label: "<4%", upperBound: true, thin: true });
+  assert.equal(marketChance(mkt("0.0000", "0.0000", "0.0400"))?.thin, undefined);
 });
 
 test("only this season's markets are used, across every page", async () => {
