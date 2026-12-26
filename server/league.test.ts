@@ -1,0 +1,112 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import type { LeagueSlug, StandingEntry } from "@shared/schema";
+import { attachChances, computeInsights, dropStrayZones, markConfirmed, zoneLabel } from "./espn.ts";
+import { parseMarkets } from "./kalshi.ts";
+
+// Captured from ESPN and Kalshi in December 2026
+const captured = JSON.parse(fs.readFileSync("server/fixtures/leagues.json", "utf-8"));
+
+function row(r: any, totalGames: number): StandingEntry {
+  const gamesRemaining = totalGames - r.gamesPlayed;
+  return {
+    rank: r.rank, teamId: r.teamId, teamName: r.teamName, teamAbbreviation: "", teamLogo: "",
+    gamesPlayed: r.gamesPlayed, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0, goalDifference: 0,
+    points: r.points, zone: zoneLabel(r.espnZone), gamesRemaining, maxPossiblePoints: r.points + gamesRemaining * 3,
+  };
+}
+const table = (slug: string): StandingEntry[] =>
+  captured[slug].table.map((r: any) => row(r, captured[slug].table.length === 20 ? 38 : 34));
+const simple = (points: number[], gamesPlayed: number, total = 38) =>
+  points.map((p, i) => row({ rank: i + 1, teamId: String(i + 1), teamName: `Team ${i + 1}`, gamesPlayed, points: p }, total));
+
+test("all 96 teams are kept and each matches its own two markets", () => {
+  let teams = 0;
+  for (const slug of Object.keys(captured)) {
+    const standings = table(slug);
+    const warnings: string[] = [];
+    const warn = console.warn;
+    console.warn = (m: string) => warnings.push(m);
+    try {
+      attachChances(standings, {
+        title: parseMarkets(captured[slug].title),
+        relegation: parseMarkets(captured[slug].relegation),
+      });
+    } finally {
+      console.warn = warn;
+    }
+    assert.deepEqual(warnings, []);
+    teams += standings.length;
+  }
+  assert.equal(teams, 96);
+});
+
+test("Paris Saint-Germain and Paris FC get different numbers", () => {
+  const standings = table("fra.1");
+  attachChances(standings, { title: parseMarkets(captured["fra.1"].title), relegation: [] });
+  const psg = standings.find(t => t.teamName === "Paris Saint-Germain")!;
+  assert.ok(psg.titleChance!.pct > 50);
+  assert.ok((standings.find(t => t.teamName === "Paris FC")!.titleChance?.pct ?? 0) < 20);
+});
+
+test("no odds source means no numbers, never a stand-in", () => {
+  const standings = table("eng.1");
+  attachChances(standings, null);
+  assert.ok(standings.every(t => !t.titleChance && !t.relegationChance));
+});
+
+test("nobody is called relegated or champions in December", () => {
+  for (const slug of Object.keys(captured) as LeagueSlug[]) {
+    const standings = table(slug);
+    markConfirmed(standings, slug);
+    assert.ok(standings.every(t => !t.confirmed && t.zone !== "Relegated"));
+  }
+  assert.equal(table("ita.1").filter(t => t.zone === "Relegation zone").length, 3);
+  assert.equal(table("ger.1").find(t => t.rank === 16)!.zone, "Relegation play-off");
+});
+
+test("outcomes are confirmed only once no result can change them", () => {
+  const points = [90, 80, ...Array(15).fill(50), 30, 20, 20];
+  const open = simple(points, 34); // 12 points still available
+  markConfirmed(open, "eng.1");
+  assert.equal(open[0].confirmed, undefined);
+  assert.deepEqual(open.filter(t => t.confirmed).map(t => t.rank), [18, 19, 20]);
+  const later = simple(points, 35);
+  markConfirmed(later, "eng.1");
+  assert.equal(later[0].confirmed, "champions");
+  // 18-team leagues: 16th plays off, so only two go straight down
+  const german = simple([...Array(15).fill(50), 20, 19, 18], 34, 34);
+  markConfirmed(german, "ger.1");
+  assert.deepEqual(german.filter(t => t.confirmed === "relegated").map(t => t.rank), [17, 18]);
+});
+
+test("the race for Europe includes Germany's 7th place", () => {
+  const german = table("ger.1");
+  const { europe } = computeInsights(german, "ger.1");
+  assert.ok(europe!.startsWith(german[7].teamName), europe);
+});
+
+test("a cup winner lower down doesn't move the European cut-off", () => {
+  const spanish = table("esp.1"); // 10th holds a Europa League place
+  const { europe } = computeInsights(spanish, "esp.1");
+  assert.ok(europe!.startsWith(spanish[7].teamName), europe);
+});
+
+test("level on points is not described as a lead", () => {
+  const { title } = computeInsights(simple([21, 21, ...Array(18).fill(10)], 9), "eng.1");
+  assert.match(title!, /level on points/);
+});
+
+test("hand-written notes expire", () => {
+  assert.equal(computeInsights(table("eng.1"), "eng.1", new Date("2026-12-25")).notes?.length, 1);
+  assert.equal(computeInsights(table("eng.1"), "eng.1", new Date("2027-02-01")).notes, undefined);
+});
+
+test("a European place below a gap is dropped, relegation places stay", () => {
+  const rows = [
+    ["Champions League", 20], ["Europa League", 20], [undefined, 20], ["Europa League", 20], ["Relegation zone", 20],
+  ].map(([zone, gamesRemaining]) => ({ zone, gamesRemaining })) as any[];
+  dropStrayZones(rows);
+  assert.deepEqual(rows.map(r => r.zone), ["Champions League", "Europa League", undefined, undefined, "Relegation zone"]);
+});

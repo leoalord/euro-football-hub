@@ -1,4 +1,6 @@
+import "./env";
 import express, { type Request, Response, NextFunction } from "express";
+import { startUpdateScheduler } from "./updates";
 import { registerRoutes, warmCaches } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
@@ -37,23 +39,10 @@ export function log(message: string, source = "express") {
 app.use((req, res, next) => {
   const start = Date.now();
   const path = req.path;
-  let capturedJsonResponse: Record<string, any> | undefined = undefined;
-
-  const originalResJson = res.json;
-  res.json = function (bodyJson, ...args) {
-    capturedJsonResponse = bodyJson;
-    return originalResJson.apply(res, [bodyJson, ...args]);
-  };
-
   res.on("finish", () => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
-      let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse) {
-        logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
-      }
-
-      log(logLine);
+      log(`${req.method} ${path} ${res.statusCode} in ${duration}ms`);
     } else if (req.method === "GET" && req.accepts("html") && !path.includes(".")) {
       // Page loads (not assets), so bot vs human traffic is visible in Railway logs
       log(`page ${path} ${res.statusCode} ua="${req.get("user-agent") ?? "-"}"`, "visit");
@@ -98,11 +87,12 @@ app.use((req, res, next) => {
     {
       port,
       host: "0.0.0.0",
-      reusePort: true,
+      reusePort: process.platform === "linux", // newer Node versions refuse to start with this on macOS
     },
     () => {
       log(`serving on port ${port}`);
       startBackgroundRefresh(warmCaches);
+      startUpdateScheduler();
     },
   );
 })();

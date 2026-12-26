@@ -27,6 +27,10 @@ export function peekCache<T>(key: string): CacheEntry<T> | undefined {
   return store.get(key) as CacheEntry<T> | undefined;
 }
 
+export function forget(key: string): void {
+  store.delete(key);
+}
+
 export interface CachedOptions<T> {
   /** How long after TTL to keep serving stale data (default 1 hour). */
   staleMs?: number;
@@ -48,6 +52,10 @@ export async function cached<T>(
     return entry.data;
   }
 
+  // Past ttl + staleMs an entry is too old to pass off as current: callers get
+  // the failure (or the empty result) and show the data as unavailable.
+  const usableStale = () => !!entry && Date.now() - entry.timestamp < ttlMs + staleMs;
+
   const refresh = (): Promise<T> => {
     const existing = inflight.get(key) as Promise<T> | undefined;
     if (existing) return existing;
@@ -60,11 +68,11 @@ export async function cached<T>(
           store.set(key, { data, timestamp: Date.now() });
           return data;
         }
-        return entry ? entry.data : data;
+        return usableStale() ? entry!.data : data;
       } catch (err) {
-        if (entry) {
+        if (usableStale()) {
           console.warn(`[cache] ${key}: fetch failed, serving stale data`);
-          return entry.data;
+          return entry!.data;
         }
         throw err;
       } finally {

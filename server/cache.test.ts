@@ -38,6 +38,18 @@ async function main() {
   const after = peekCache<{ n: number }>("t2");
   await assert(after?.data.n === 2, "cache should now hold the refreshed value");
 
+  // Source down: old data is served only inside ttl + staleMs, then the failure shows.
+  const down = async (): Promise<{ n: number }> => { throw new Error("source down"); };
+  await cached("t3", 10, async () => ({ n: 1 }));
+  await new Promise((r) => setTimeout(r, 20));
+  const kept = await cached("t3", 10, down, { staleMs: 5_000 });
+  await assert(kept.n === 1, "recent data should survive a brief outage");
+  await new Promise((r) => setTimeout(r, 20));
+  const expired = await cached("t3", 10, down, { staleMs: 10 }).then(() => "served", () => "failed");
+  await assert(expired === "failed", "data past its limit must not be served");
+  const empty = await cached("t3", 10, async () => ({ n: 0 }), { staleMs: 10, shouldCache: (d) => d.n > 0 });
+  await assert(empty.n === 0, "an empty result must not bring expired data back");
+
   console.log("cache tests passed");
 }
 

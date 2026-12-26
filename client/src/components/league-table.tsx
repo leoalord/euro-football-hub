@@ -1,0 +1,199 @@
+import type { Chance, LeagueData, StandingEntry } from "@shared/schema";
+import { formatDistanceToNow } from "date-fns";
+
+export const COMP_COLORS: Record<string, string> = {
+  "UCL": "bg-blue-600/20 text-blue-300 border-blue-500/30",
+  "UEL": "bg-orange-600/20 text-orange-300 border-orange-500/30",
+  "UECL": "bg-green-600/20 text-green-300 border-green-500/30",
+  "FA": "bg-red-600/20 text-red-300 border-red-500/30",
+  "CC": "bg-emerald-600/20 text-emerald-300 border-emerald-500/30",
+  "DFB": "bg-red-600/20 text-red-300 border-red-500/30",
+  "CI": "bg-blue-600/20 text-blue-300 border-blue-500/30",
+  "CdR": "bg-red-600/20 text-red-300 border-red-500/30",
+  "CdF": "bg-blue-600/20 text-blue-300 border-blue-500/30",
+};
+
+function zoneClass(zone?: string): string {
+  const z = (zone || "").toLowerCase();
+  if (z.includes("champions")) return "zone-ucl";
+  if (z.includes("europa")) return "zone-europa";
+  if (z.includes("conference")) return "zone-conference";
+  if (z.includes("relegation")) return "zone-relegation";
+  return "zone-none";
+}
+
+const RESULT = {
+  W: { color: "bg-green-500", name: "Win" },
+  D: { color: "bg-amber-500", name: "Draw" },
+  L: { color: "bg-red-500", name: "Loss" },
+} as const;
+
+/** Last five results. The data is newest first; shown oldest to newest. */
+export function FormIndicator({ form }: { form?: string }) {
+  if (!form) return null;
+  const results = form.slice(0, 5).split("").reverse().map(c => RESULT[c as keyof typeof RESULT]);
+  return (
+    <div
+      className="inline-flex gap-[3px] items-center"
+      role="img"
+      aria-label={`Form, oldest first: ${results.map(r => r?.name ?? "Unknown").join(", ")}`}
+    >
+      {results.map((r, i) => (
+        <span key={i} className={`w-[9px] h-[9px] rounded-full ${r?.color ?? "bg-muted-foreground/30"}`} title={r?.name} />
+      ))}
+    </div>
+  );
+}
+
+export function CompetitionBadges({ competitions }: { competitions?: StandingEntry["activeCompetitions"] }) {
+  if (!competitions?.length) return null;
+  return (
+    <span className="inline-flex gap-0.5">
+      {competitions.map(c => (
+        <span
+          key={c.slug}
+          className={`text-[11px] font-semibold px-1 leading-4 rounded-sm border ${COMP_COLORS[c.shortName] || "bg-muted text-muted-foreground border-border"}`}
+          title={`Still in the ${c.name}${c.stage ? `: ${c.stage}` : ""}`}
+        >
+          {c.shortName}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function ChanceCell({ chance, kind, confirmed }: {
+  chance?: Chance;
+  kind: "title" | "relegation";
+  confirmed?: StandingEntry["confirmed"];
+}) {
+  const cell = "text-right py-2 px-1 xl:px-2 tabular-nums whitespace-nowrap";
+  if (confirmed) {
+    const isThis = (confirmed === "champions") === (kind === "title");
+    return (
+      <td className={`${cell} text-xs font-semibold ${kind === "title" ? "text-yellow-300" : "text-red-300"}`}>
+        {isThis ? (confirmed === "champions" ? "Champions" : "Relegated") : ""}
+      </td>
+    );
+  }
+  if (!chance) {
+    return (
+      <td className={`${cell} text-muted-foreground`} title="No reliable number available">
+        <span aria-label="No reliable number">–</span>
+      </td>
+    );
+  }
+  const strong = !chance.upperBound && chance.pct >= 5;
+  const color = strong ? (kind === "title" ? "text-yellow-300 font-semibold" : "text-red-300 font-semibold") : "text-muted-foreground";
+  const note = chance.upperBound
+    ? "Nobody is offering to buy at any price, so this is only an upper limit"
+    : chance.thin ? "Rough figure: few trades or a wide gap between buyers and sellers" : undefined;
+  return (
+    <td className={`${cell} ${color}`} title={note}>
+      {chance.label}{chance.thin && <span aria-label="rough figure">*</span>}
+    </td>
+  );
+}
+
+/** Every team in the league, with both chances on each row. */
+export function LeagueTable({ standings, detailed = false }: { standings: StandingEntry[]; detailed?: boolean }) {
+  if (standings.length === 0) {
+    return <p className="px-4 py-6 text-center text-base text-muted-foreground">The table is unavailable right now.</p>;
+  }
+  const extra = "hidden md:table-cell text-center py-2 px-1 xl:px-2 tabular-nums text-muted-foreground";
+  const head = "font-medium py-2 px-1 xl:px-2";
+  return (
+    <table className={"w-full text-sm sm:text-base"} data-testid="standings-table">
+      <thead>
+        <tr className="border-b border-border text-xs sm:text-[13px] text-muted-foreground">
+          <th className={`${head} text-right w-8`}><abbr title="Position" className="no-underline">#</abbr></th>
+          <th className={`${head} text-left pl-2`}>Team</th>
+          <th className={`${head} text-center`}><abbr title="Games played" className="no-underline">GP</abbr></th>
+          {detailed && ["W", "D", "L", "GF", "GA"].map(h => <th key={h} className={`${head} hidden md:table-cell`}>{h}</th>)}
+          <th className={`${head} text-right hidden sm:table-cell`}><abbr title="Goal difference" className="no-underline">GD</abbr></th>
+          <th className={`${head} text-right`}>Pts</th>
+          <th className={`${head} text-center hidden sm:table-cell`}>Form</th>
+          <th className={`${head} text-right`}>Title</th>
+          <th className={`${head} text-right pr-3`}>Relegated</th>
+        </tr>
+      </thead>
+      <tbody>
+        {standings.map(team => (
+          <tr
+            key={team.teamId}
+            className="border-b border-border/40 last:border-0 hover:bg-accent/30"
+            data-testid={`standing-row-${team.teamId}`}
+          >
+            <td className={`text-right py-2 px-1 xl:px-2 tabular-nums text-muted-foreground ${zoneClass(team.zone)}`} title={team.zone}>
+              {team.rank}
+            </td>
+            <td className="py-2 px-1 xl:px-2 pl-2 w-full max-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <img src={team.teamLogo} alt="" className="w-5 h-5 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
+                {/* On phones names wrap and badges sit underneath, so neither gets cut off. */}
+                <div className="min-w-0 sm:flex sm:items-center sm:gap-2">
+                  <span className="block font-medium leading-snug text-foreground sm:truncate" title={team.teamName}>{team.teamName}</span>
+                  <span className={detailed ? "flex-shrink-0" : "flex-shrink-0 hidden sm:inline"}>
+                    <CompetitionBadges competitions={team.activeCompetitions} />
+                  </span>
+                </div>
+              </div>
+            </td>
+            <td className="text-center py-2 px-1 xl:px-2 tabular-nums text-muted-foreground">{team.gamesPlayed}</td>
+            {detailed && [team.wins, team.draws, team.losses, team.goalsFor, team.goalsAgainst].map((n, i) => (
+              <td key={i} className={extra}>{n}</td>
+            ))}
+            <td className="text-right py-2 px-1 xl:px-2 tabular-nums text-muted-foreground hidden sm:table-cell">
+              {team.goalDifference > 0 ? `+${team.goalDifference}` : team.goalDifference}
+            </td>
+            <td className="text-right py-2 px-1 xl:px-2 tabular-nums font-semibold text-foreground">{team.points}</td>
+            <td className={`text-center py-2 px-1 xl:px-2 hidden sm:table-cell`}>
+              <FormIndicator form={team.recentForm} />
+            </td>
+            <ChanceCell chance={team.titleChance} kind="title" confirmed={team.confirmed} />
+            <ChanceCell chance={team.relegationChance} kind="relegation" confirmed={team.confirmed} />
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function ago(iso?: string): string {
+  return iso ? formatDistanceToNow(new Date(iso), { addSuffix: true }) : "unavailable";
+}
+
+/** When each source was actually read. */
+export function ReadTimes({ league }: { league: LeagueData }) {
+  return <p className="text-xs text-muted-foreground">Table read {ago(league.tableReadAt)}. Chances read {ago(league.oddsReadAt)}.</p>;
+}
+
+const ZONES = [
+  ["--zone-ucl", "Champions League"],
+  ["--zone-europa", "Europa League"],
+  ["--zone-conference", "Conference League"],
+  ["--zone-relegation", "Relegation zone or play-off"],
+] as const;
+
+export function TableKey({ league }: { league?: LeagueData }) {
+  const hasPlayoff = !league || league.standings.some(t => t.zone === "Relegation play-off");
+  return (
+    <div className="space-y-2 text-sm text-muted-foreground max-w-[80ch] leading-relaxed">
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {ZONES.map(([color, label]) => (
+          <span key={label} className="flex items-center gap-1.5">
+            <span className="w-1 h-3" style={{ background: `hsl(var(${color}))` }} />
+            {label}
+          </span>
+        ))}
+        <span>Colors show where teams would finish if the season ended today.</span>
+      </div>
+      <p>
+        Title and Relegated are chances taken from prices on Kalshi, a prediction market. It is one source, not an
+        average yet. Prices include a small margin, so a column can add up to more than it should. An asterisk (*) marks a rough
+        figure from a market with few trades. A dash means there is no price reliable enough to show.
+        {hasPlayoff && " In Germany and France, 16th place goes to a relegation play-off."}
+      </p>
+    </div>
+  );
+}
