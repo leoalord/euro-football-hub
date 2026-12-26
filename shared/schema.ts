@@ -213,6 +213,7 @@ export const leagueDataSchema = z.object({
   changes: tableChangesSchema.optional(), // absent = no saved day to compare with
   news: z.array(articleSchema), // most relevant to results and races first
   insights: leagueInsightsSchema,
+  fixturesReadAt: z.string().optional(), // when the scoreboard was fetched
   tableReadAt: z.string().optional(), // when each source was actually read
   oddsReadAt: z.string().optional(),
 });
@@ -244,6 +245,7 @@ export type CupTeam = z.infer<typeof cupTeamSchema>;
 export const cupMatchSchema = z.object({
   id: z.string(),
   date: z.string(),
+  timeTbc: z.boolean().optional(),
   status: z.string(), // STATUS_FULL_TIME, STATUS_SCHEDULED, STATUS_IN_PROGRESS, etc.
   statusDetail: z.string().optional(),
   homeTeam: cupTeamSchema.extend({ score: z.number().nullable() }),
@@ -342,6 +344,7 @@ export type EuropeanCupData = z.infer<typeof europeanCupDataSchema>;
 export const domesticCupMatchSchema = z.object({
   id: z.string(),
   date: z.string(),
+  timeTbc: z.boolean().optional(),
   status: z.string(), // ESPN status type
   statusText: z.string(), // Human readable: "Full Time", "Scheduled", etc.
   homeTeam: z.object({

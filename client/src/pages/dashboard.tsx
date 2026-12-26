@@ -1,3 +1,6 @@
+import { scheduleFixtureChecks } from "@shared/fixture-refresh";
+import { leagueFixtures } from "@shared/fixture-status";
+import { useFixtureClock } from "@/hooks/use-fixture-clock";
 import { CompetitionBanner } from "@/components/competition-banner";
 import { useCachedQuery } from "@/hooks/use-cached-query";
 import { leagueSlugs, type DashboardData, type LeagueData, type SiteUpdates } from "@shared/schema";
@@ -138,13 +141,20 @@ export default function Dashboard() {
 
 function LeagueDashboard({ slug }: { slug?: string }) {
   const { refetchInterval } = useAutoRefresh();
-  const { data, error } = useCachedQuery<DashboardData>({
+  const { data, error, refetch } = useCachedQuery<DashboardData>({
     queryKey: ["/api/dashboard"],
     refetchInterval,
     staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
 
+  useEffect(() => {
+    if (!data) return;
+    return scheduleFixtureChecks(data.leagues.flatMap(l => [...l.nextMatches, ...l.upcomingMatches, ...l.recentMatches]), () => void refetch());
+  }, [data, refetch]);
+
   const updates = useSiteUpdates();
+  const now = useFixtureClock();
   const target = data?.leagues.find(league => league.slug === slug)?.slug;
   // Only jump when the destination changes or first becomes available, never on a data refresh.
   useEffect(() => {
@@ -166,7 +176,7 @@ function LeagueDashboard({ slug }: { slug?: string }) {
         {!data
           ? [...Array(2)].map((_, i) => <LoadingSection key={i} />)
           : data.leagues.map(league => (
-              <LeagueSection key={league.slug} league={league} updates={updates} />
+              <LeagueSection key={league.slug} league={leagueFixtures(league, now)} updates={updates} />
             ))}
 
         <section className="py-8 border-t border-border space-y-4" aria-label="Key">

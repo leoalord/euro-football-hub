@@ -7,7 +7,8 @@ import { useCachedQuery } from "@/hooks/use-cached-query";
 import { linkSite, track } from "@/lib/analytics";
 import { hasFacts, LeagueFacts } from "./league-facts";
 import { ReadTimes } from "./league-table";
-import { isLive, MatchList } from "./match-list";
+import { isPlaying, PENDING } from "@shared/fixture-status";
+import { MatchList } from "./match-list";
 import { hasUpdate, UpdateBody } from "./site-update";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 
@@ -75,15 +76,20 @@ function LeagueNews({ league }: { league: LeagueData }) {
 }
 
 function Fixtures({ matches }: { matches: Match[] }) {
+  const active = matches.filter(m => m.status !== PENDING);
+  const pending = matches.filter(m => m.status === PENDING);
   return (
-    <Block title={matches.some(isLive) ? "Live and next" : "Next matches"} icon={CalendarDays}>
-      <p className="mb-3 text-xs text-muted-foreground">
-        {matches.some(m => m.odds?.homePct != null)
-          ? "Win and draw chances are for 90 minutes, from DraftKings odds."
-          : "Win chances appear once DraftKings has odds."}
-      </p>
-      <MatchList matches={matches} />
-    </Block>
+    <>
+      {active.length > 0 && <Block title={active.some(isPlaying) ? "Live and next" : "Next matches"} icon={CalendarDays}>
+        <p className="mb-3 text-xs text-muted-foreground">
+          {active.some(m => m.odds?.homePct != null)
+            ? "Win and draw chances are for 90 minutes, from DraftKings odds."
+            : "Win chances appear once DraftKings has odds."}
+        </p>
+        <MatchList matches={active} />
+      </Block>}
+      {pending.length > 0 && <Block title="Unconfirmed scores"><MatchList matches={pending} /></Block>}
+    </>
   );
 }
 
@@ -147,7 +153,7 @@ function Overview({ league, updates }: { league: LeagueData; updates?: SiteUpdat
 
 export function LeaguePanel({ league, updates }: { league: LeagueData; updates?: SiteUpdates }) {
   const scrolled = useRef(false);
-  const live = league.nextMatches.some(isLive);
+  const live = league.nextMatches.some(isPlaying);
   return (
     <Tabs defaultValue="overview" className="match-panel" data-testid={`panel-${league.slug}`}
       onValueChange={() => track("panel-open", { league: league.name })}>

@@ -11,7 +11,7 @@ A real-time dashboard tracking the top 5 European football leagues — Premier L
 - **Betting Odds** — home, draw and away chances on upcoming matches, from DraftKings odds
 - **Recent changes** — places gained or lost and meaningful moves in title and relegation chances, against a named day about a week earlier (needs saved history)
 - **Results by importance** — the latest results (a whole round, or the new matches followed by the last round until enough new ones have finished) ranked within each round by surprise, effect on the races and drama, with a short reason taken from the data (`server/ranking.ts`)
-- **Auto-refresh** — 5-minute cache during match hours, 30-minute off-peak; stale data is served instantly while a background refresh runs
+- **Auto-refresh** — 5-minute cache during match hours and 30 minutes off-peak. The running server and open dashboards also check results two hours after each confirmed kickoff time, grouping simultaneous matches. Unresolved games get five-minute checks until four hours after kickoff, then normal polling continues. Only the source can confirm full time.
 - **League navigation** — the sticky links jump to each table on the dashboard. Existing links such as `#/league/ita.1` open that section directly. Expand the table for detailed statistics or switch between Overview, Results, Fixtures and News.
 
 ## Tech Stack

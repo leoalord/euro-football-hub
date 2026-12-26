@@ -1,7 +1,8 @@
+import { planFixtureRefresh } from "./fixture-refresh";
 import { EURO_CUP_CONFIG, type Chance, type EuropeanCupData, type CupTeam, type CupMatch, type CupTie, type CupRound, type CupFavorite, type CupGroupTable, type CupLeaguePhase, type CupStandingRow } from "@shared/schema";
 import { fetchKalshiMarkets, isEliminatedMarket, isSettled, marketChance, marketProbability } from "./kalshi-client";
 import { cached, getCacheTTL } from "./cache";
-import { displayStatus, eventsReadAt, fetchSeasonEvents, isPlaceholder, legNumber, matchState, progressedTeamId } from "./cup-events";
+import { cupFixture, currentSeasonEvents, fetchSeasonEvents, isPlaceholder, legNumber, matchState, progressedTeamId } from "./cup-events";
 import { fetchEspnJSON } from "./espn-json";
 import { extractOdds } from "./match-odds";
 import { darkLogo, sameTeam } from "./team-names";
@@ -113,8 +114,7 @@ function parseMatch(event: any): CupMatch | null {
   const type = comp.status?.type || {};
   return {
     id: event.id,
-    date: event.date,
-    status: displayStatus(event),
+    ...cupFixture(event),
     statusDetail: type.shortDetail || type.detail || "",
     homeTeam,
     awayTeam,
@@ -323,13 +323,17 @@ export async function fetchEuropeanCupData(slug: string): Promise<EuropeanCupDat
       console.error(`[EuroCup] ${config.shortName} ${what} unavailable:`, error);
       return [];
     };
-    const [events, odds, advance, rawTables] = await Promise.all([
+    const [{ events, readAt }, odds, advance, rawTables] = await Promise.all([
       fetchSeasonEvents(config.espnSlug),
       fetchCupWinnerOdds(config.kalshiTicker).catch(unavailable("odds")) as Promise<CupWinnerOdds[]>,
       fetchAdvanceMarkets(ADVANCE_SERIES[slug]).catch(unavailable("tie odds")) as Promise<AdvanceMarket[]>,
       fetchRawTables(config.espnSlug).catch(unavailable("table")),
     ]);
 
+    if (currentSeasonEvents(config.espnSlug, events)) {
+      planFixtureRefresh(slug, events.map(cupFixture),
+        [`events:${config.espnSlug}`, `cup-table:${config.espnSlug}`, `eurocup:${slug}`], () => fetchEuropeanCupData(slug));
+    }
     const league = events.filter(e => isLeagueOrGroupPhase(roundOf(e)));
     const qualifying = events.filter(e => isQualifyingRound(roundOf(e)));
     const knockout = events.filter(e => !league.includes(e) && !qualifying.includes(e));
@@ -357,7 +361,7 @@ export async function fetchEuropeanCupData(slug: string): Promise<EuropeanCupDat
       rounds,
       leaguePhase,
       favorites: buildFavorites(odds, rounds.flatMap(r => r.ties), Array.from(teams.values())),
-      lastUpdated: new Date(eventsReadAt(config.espnSlug) ?? Date.now()).toISOString(),
+      lastUpdated: readAt,
     };
   });
 }

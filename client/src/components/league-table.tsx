@@ -258,7 +258,7 @@ function ago(iso?: string): string {
 
 /** When each source was actually read. */
 export function ReadTimes({ league }: { league: LeagueData }) {
-  return <p className="text-xs text-muted-foreground">Table read {ago(league.tableReadAt)}. Chances read {ago(league.oddsReadAt)}.</p>;
+  return <p className="text-xs text-muted-foreground">Table read {ago(league.tableReadAt)}. {league.fixturesReadAt && `Matches checked ${ago(league.fixturesReadAt)}. `}Chances read {ago(league.oddsReadAt)}.</p>;
 }
 
 const ZONES = [

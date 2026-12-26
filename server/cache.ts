@@ -9,6 +9,7 @@
 interface CacheEntry<T> {
   data: T;
   timestamp: number;
+  invalidated?: boolean;
 }
 
 const store = new Map<string, CacheEntry<unknown>>();
@@ -31,9 +32,20 @@ export function forget(key: string): void {
   store.delete(key);
 }
 
+/** Bypass freshness until a successful read, preserving the original age and fallback on a failed read. */
+export function invalidate(keys: string[]) {
+  for (const key of keys) {
+    const entry = store.get(key);
+    if (entry) entry.invalidated = true;
+    inflight.delete(key);
+  }
+}
+
 export interface CachedOptions<T> {
   /** How long after TTL to keep serving stale data (default 1 hour). */
   staleMs?: number;
+  /** Wait for expired source data before caching a new response built from it. */
+  waitForRefresh?: boolean;
   /** If provided and returns false, the result is not stored (stale kept). */
   shouldCache?: (data: T) => boolean;
 }
@@ -48,7 +60,7 @@ export async function cached<T>(
   const now = Date.now();
   const entry = store.get(key) as CacheEntry<T> | undefined;
 
-  if (entry && now - entry.timestamp < ttlMs) {
+  if (entry && !entry.invalidated && now - entry.timestamp < ttlMs) {
     return entry.data;
   }
 
@@ -60,12 +72,13 @@ export async function cached<T>(
     const existing = inflight.get(key) as Promise<T> | undefined;
     if (existing) return existing;
 
-    const promise = (async () => {
+    // A scheduled check may supersede an in-flight request from before the deadline.
+    const promise: Promise<T> = Promise.resolve().then(async () => {
       try {
         const data = await fetcher();
         const ok = !options.shouldCache || options.shouldCache(data);
         if (ok) {
-          store.set(key, { data, timestamp: Date.now() });
+          if (inflight.get(key) === promise) store.set(key, { data, timestamp: Date.now() });
           return data;
         }
         return usableStale() ? entry!.data : data;
@@ -76,15 +89,15 @@ export async function cached<T>(
         }
         throw err;
       } finally {
-        inflight.delete(key);
+        if (inflight.get(key) === promise) inflight.delete(key);
       }
-    })();
+    });
 
     inflight.set(key, promise);
     return promise;
   };
 
-  if (entry && now - entry.timestamp < ttlMs + staleMs) {
+  if (!options.waitForRefresh && entry && !entry.invalidated && now - entry.timestamp < ttlMs + staleMs) {
     void refresh();
     return entry.data;
   }

@@ -1,3 +1,6 @@
+import { scheduleFixtureChecks } from "@shared/fixture-refresh";
+import { cupFixtures, domesticFixtures, isPlaying, PENDING } from "@shared/fixture-status";
+import { useFixtureClock } from "@/hooks/use-fixture-clock";
 import { TeamCrest } from "@/components/team-crest";
 import { CompetitionBanner } from "@/components/competition-banner";
 import { useCachedQuery } from "@/hooks/use-cached-query";
@@ -25,8 +28,9 @@ function isLeaguePhaseView(cup: EuropeanCupData): boolean {
   return cup.phase !== "knockout" && !!cup.leaguePhase;
 }
 
-function formatMatchDate(dateStr: string): string {
-  const d = new Date(dateStr);
+function formatMatchDate(match: CupMatch | DomesticCupMatch): string {
+  const d = new Date(match.date);
+  if (match.timeTbc) return format(d, "MMM d") + ", time TBC";
   if (isToday(d)) return `Today ${format(d, "h:mm a")}`;
   if (isTomorrow(d)) return `Tomorrow ${format(d, "h:mm a")}`;
   return format(d, "MMM d, h:mm a");
@@ -123,7 +127,17 @@ function TieCard({ tie }: { tie: CupTie }) {
   );
 }
 
+function PendingMatch({ match }: { match: CupMatch | DomesticCupMatch }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 py-1.5 text-xs text-muted-foreground">
+      <span className="flex-1 text-foreground">{match.homeTeam.name} vs {match.awayTeam.name}</span>
+      <span>{PENDING}</span>
+    </div>
+  );
+}
+
 function MatchLine({ match, index }: { match: CupMatch; index: number }) {
+  if (match.status === PENDING) return <PendingMatch match={match} />;
   const status = getStatusLabel(match.status);
   const isScheduled = match.status === "STATUS_SCHEDULED";
 
@@ -134,7 +148,7 @@ function MatchLine({ match, index }: { match: CupMatch; index: number }) {
         <>
           <span className="text-muted-foreground flex-1">{match.homeTeam.abbreviation} vs {match.awayTeam.abbreviation}</span>
           <Clock className="w-2.5 h-2.5 text-muted-foreground" />
-          <span className="text-muted-foreground">{formatMatchDate(match.date)}</span>
+          <span className="text-muted-foreground">{formatMatchDate(match)}</span>
         </>
       ) : (
         <>
@@ -246,8 +260,9 @@ function zoneBadgeClass(zone?: string): string {
 }
 
 function LeaguePhaseMatchRow({ match }: { match: CupMatch }) {
+  if (match.status === PENDING) return <PendingMatch match={match} />;
   const isScheduled = match.status === "STATUS_SCHEDULED";
-  const isLive = match.status.includes("PROGRESS") || match.status.includes("HALF");
+  const isLive = isPlaying(match);
   const status = getStatusLabel(match.status);
 
   return (
@@ -273,7 +288,7 @@ function LeaguePhaseMatchRow({ match }: { match: CupMatch }) {
       {isLive ? (
         <span className="text-[11px] font-medium text-green-800 dark:text-green-400">LIVE</span>
       ) : isScheduled ? (
-        <span className="text-[11px] text-muted-foreground">{formatMatchDate(match.date)}</span>
+        <span className="text-[11px] text-muted-foreground">{formatMatchDate(match)}</span>
       ) : (
         <span className={`text-[11px] ${status.color}`}>{status.label || "FT"}</span>
       )}
@@ -472,7 +487,7 @@ function CompetitionOverview({ cup, headline }: { cup: EuropeanCupData; headline
 function TieRow({ tie }: { tie: CupTie }) {
   const team1Won = tie.winner === tie.team1.id;
   const team2Won = tie.winner === tie.team2.id;
-  const isLive = tie.matches.some(m => m.status.includes("PROGRESS") || m.status.includes("HALF"));
+  const isLive = tie.matches.some(isPlaying);
 
   // Find next scheduled match for upcoming info
   const nextMatch = tie.matches.find(m => m.status === "STATUS_SCHEDULED");
@@ -517,8 +532,10 @@ function TieRow({ tie }: { tie: CupTie }) {
         <Check className="w-3 h-3 text-green-500/60 flex-shrink-0" />
       ) : isLive ? (
         <span className="text-[11px] font-medium text-green-800 dark:text-green-400">LIVE</span>
+      ) : tie.matches.some(match => match.status === PENDING) ? (
+        <span className="text-xs text-muted-foreground">{PENDING}</span>
       ) : nextMatch ? (
-        <span className="text-[11px] text-muted-foreground">{formatMatchDate(nextMatch.date)}</span>
+        <span className="text-[11px] text-muted-foreground">{formatMatchDate(nextMatch)}</span>
       ) : null}
     </div>
   );
@@ -1030,8 +1047,9 @@ function DomesticCupDetail({ cup }: { cup: DomesticCupData }) {
 
 // Expanded match row for detail view
 function DomesticMatchDetailRow({ match }: { match: DomesticCupMatch }) {
+  if (match.status === PENDING) return <PendingMatch match={match} />;
   const isScheduled = match.status === "STATUS_SCHEDULED";
-  const isLive = match.status.includes("PROGRESS") || match.status.includes("HALF");
+  const isLive = isPlaying(match);
   const isPenalties = match.statusText.toLowerCase().includes("penalties");
   const hasOdds = match.odds?.homePct != null && match.odds?.awayPct != null;
 
@@ -1060,7 +1078,7 @@ function DomesticMatchDetailRow({ match }: { match: DomesticCupMatch }) {
         {isScheduled ? (
           <>
             <span className="text-[13px] text-muted-foreground">vs</span>
-            <span className="text-[11px] text-muted-foreground">{formatMatchDate(match.date)}</span>
+            <span className="text-[11px] text-muted-foreground">{formatMatchDate(match)}</span>
           </>
         ) : (
           <>
@@ -1198,8 +1216,9 @@ function DomesticCupCard({ cup }: { cup: DomesticCupData }) {
 
 // Domestic cup match row — shows match odds when available
 function DomesticMatchRow({ match }: { match: DomesticCupMatch }) {
+  if (match.status === PENDING) return <PendingMatch match={match} />;
   const isScheduled = match.status === "STATUS_SCHEDULED";
-  const isLive = match.status.includes("PROGRESS") || match.status.includes("HALF");
+  const isLive = isPlaying(match);
   const isPenalties = match.statusText.toLowerCase().includes("penalties");
   const hasOdds = isScheduled && match.odds?.homePct != null && match.odds?.awayPct != null;
 
@@ -1254,7 +1273,7 @@ function DomesticMatchRow({ match }: { match: DomesticCupMatch }) {
       {isLive ? (
         <span className="text-[11px] font-medium text-green-800 dark:text-green-400">LIVE</span>
       ) : isScheduled ? (
-        <span className="text-[11px] text-muted-foreground">{formatMatchDate(match.date)}</span>
+        <span className="text-[11px] text-muted-foreground">{formatMatchDate(match)}</span>
       ) : isPenalties ? (
         <span className="text-[11px] text-muted-foreground">Pens</span>
       ) : (
@@ -1271,18 +1290,37 @@ export default function EuropeanCups() {
   const [routeMatch, routeParams] = useRoute("/cup/:slug");
   const selectedCup = routeMatch ? decodeURIComponent(routeParams!.slug) : null;
 
-  const { data: cups, error } = useCachedQuery<EuropeanCupData[]>({
+  const { data: cupData, error, refetch: refetchEurope } = useCachedQuery<EuropeanCupData[]>({
     queryKey: ["/api/european-cups"],
     refetchInterval,
     staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
 
-  const { data: domesticCups } = useCachedQuery<DomesticCupData[]>({
+  const { data: domesticData, refetch: refetchDomestic } = useCachedQuery<DomesticCupData[]>({
     queryKey: ["/api/domestic-cups"],
     refetchInterval,
     staleTime: 60_000,
+    refetchOnWindowFocus: true,
   });
 
+  useEffect(() => {
+    if (!cupData) return;
+    const matches = cupData.flatMap(cup => [
+      ...(cup.leaguePhase?.upcomingMatches ?? []),
+      ...(cup.leaguePhase?.recentMatches ?? []),
+      ...cup.rounds.flatMap(round => round.ties.flatMap(tie => tie.matches)),
+    ]);
+    return scheduleFixtureChecks(matches, () => void refetchEurope());
+  }, [cupData, refetchEurope]);
+  useEffect(() => {
+    if (!domesticData) return;
+    return scheduleFixtureChecks(domesticData.flatMap(cup => [...cup.upcomingMatches, ...cup.recentResults]), () => void refetchDomestic());
+  }, [domesticData, refetchDomestic]);
+
+  const now = useFixtureClock();
+  const cups = cupData?.map(cup => cupFixtures(cup, now));
+  const domesticCups = domesticData?.map(cup => domesticFixtures(cup, now));
   const updates = useSiteUpdates();
   const activeCup = selectedCup ? cups?.find(c => c.slug === selectedCup) : null;
   const activeDomesticCup = selectedCup ? domesticCups?.find(c => c.slug === selectedCup) : null;

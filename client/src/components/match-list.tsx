@@ -1,3 +1,4 @@
+import { isPlaying, PENDING } from "@shared/fixture-status";
 import { TeamCrest } from "@/components/team-crest";
 import { breakable } from "@/lib/utils";
 import type { Match, MatchReason } from "@shared/schema";
@@ -8,8 +9,6 @@ function ReasonText({ reason }: { reason?: MatchReason }) {
   return <span className={reason.kind === "surprise" ? "font-medium text-amber-800 dark:text-amber-300" : "text-foreground/80"}>{reason.text}</span>;
 }
 
-export const isLive = (match: Match) => /progress|half/i.test(match.status);
-
 /** Called off or stopped: the listed kickoff no longer holds. */
 const calledOff = (match: Match) => (/postpon|cancel|abandon|suspend|delay/i.exec(match.status) ? match.status : undefined);
 const isOver = (match: Match) => /full|final|\bafter\b|penalt/i.test(match.status);
@@ -19,7 +18,8 @@ export function MatchList({ matches }: { matches: Match[] }) {
   return (
     <ul className="divide-y divide-border">
       {matches.map(match => {
-        const live = isLive(match);
+        const live = isPlaying(match);
+        const pending = match.status === PENDING;
         const { homeTeam, awayTeam, odds } = match;
         const played = homeTeam.score != null && awayTeam.score != null && !/scheduled/i.test(match.status);
         const over = isOver(match);
@@ -42,7 +42,8 @@ export function MatchList({ matches }: { matches: Match[] }) {
             <div className="w-[4.9rem] flex-shrink-0 text-xs font-medium text-muted-foreground leading-5">
               {live ? <span className="text-rose-700 dark:text-rose-300 font-bold">Live</span> : off ?? format(kickoff, "EEE MMM d")}
               {over && !played && <><br />No score yet</>}
-              {!played && !over && !off && <><br />{match.timeTbc ? "Time TBC" : format(kickoff, "h:mm a")}</>}
+              {pending && <><br />{PENDING}</>}
+              {!pending && !played && !over && !off && <><br />{match.timeTbc ? "Time TBC" : format(kickoff, "h:mm a")}</>}
             </div>
             <div className="flex-1 min-w-0 space-y-1">
               {row(homeTeam, awayTeam, odds?.homePct)}

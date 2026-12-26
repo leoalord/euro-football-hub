@@ -1,3 +1,5 @@
+import { isPlaying } from "@shared/fixture-status";
+import { planFixtureRefresh } from "./fixture-refresh";
 import { darkLogo } from "./team-names";
 import { LEAGUES, COMPETITIONS, LEAGUE_CUPS, EURO_COMPS, type Chance, type LeagueSlug, type StandingEntry, type Match, type Article, type LeagueData, type LeagueInsights } from "@shared/schema";
 import { fetchLeagueOdds, findKalshiEntry, leagueOddsReadAt, type LeagueOdds } from "./kalshi";
@@ -127,7 +129,7 @@ export function parseScoreboardEvents(events: any[], rankMap: Map<string, number
     const competitors = comp?.competitors || [];
     const home = competitors.find((c: any) => c.homeAway === "home") || competitors[0];
     const away = competitors.find((c: any) => c.homeAway === "away") || competitors[1];
-    const status = comp?.status?.type;
+    const status = event.status?.type?.completed ? event.status.type : comp?.status?.type ?? event.status?.type;
     const odds = extractOdds(comp);
     // ESPN gives a match that was called off before kickoff a 0-0 score
     const neverPlayed = /postpon|cancel/i.test(status?.description || "");
@@ -136,7 +138,7 @@ export function parseScoreboardEvents(events: any[], rankMap: Map<string, number
     const match: Match = {
       id: event.id || "",
       date: event.date || "",
-      status: status?.description || "Scheduled",
+      status: status?.completed && !neverPlayed ? "Full Time" : status?.description || "Scheduled",
       statusDetail: status?.detail || undefined,
       homeTeam: {
         id: home?.team?.id || "",
@@ -159,7 +161,7 @@ export function parseScoreboardEvents(events: any[], rankMap: Map<string, number
       odds,
     };
 
-    if (comp?.timeValid === false) match.timeTbc = true;
+    if (event.timeValid === false || comp?.timeValid === false) match.timeTbc = true;
     if (status?.completed && match.homeTeam.score !== null && match.awayTeam.score !== null) {
       match.lateGoal = lateGoal(comp?.details, match.homeTeam.id, match.homeTeam.score, match.awayTeam.score);
     }
@@ -196,6 +198,7 @@ async function fetchMatchesForDateRange(slug: LeagueSlug, start: Date, end: Date
 }
 
 interface LeagueMatches {
+  readAt?: string;
   recent: Match[];
   live: Match[];
   upcoming: Match[];
@@ -214,11 +217,10 @@ function isUpcomingStatus(status: string): boolean {
   return st.includes("scheduled") || st.includes("pre") || CALLED_OFF.test(status);
 }
 
-const isLiveStatus = (status: string) => /progress|half/i.test(status);
-
 /** Far enough either way to reach across a winter break. */
 async function fetchLeagueMatches(slug: LeagueSlug): Promise<LeagueMatches> {
-  return cached(`matches:${slug}`, getCacheTTL(), async () => {
+  const key = `matches:${slug}`;
+  const data = await cached(key, getCacheTTL(), async () => {
     const now = new Date();
     const matches = await fetchMatchesForDateRange(slug, addDays(now, -60), addDays(now, 24));
     const recent = matches
@@ -227,9 +229,15 @@ async function fetchLeagueMatches(slug: LeagueSlug): Promise<LeagueMatches> {
     const upcoming = matches
       .filter(m => isUpcomingStatus(m.status))
       .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-    const live = matches.filter(m => isLiveStatus(m.status));
-    return { recent, live, upcoming };
-  });
+    const live = matches.filter(isPlaying);
+    return { recent, live, upcoming, readAt: new Date().toISOString() };
+  }, { waitForRefresh: true });
+  // A superseded request must not replace a newer schedule.
+  if (peekCache(key)?.data === data) {
+    planFixtureRefresh(slug, [...data.live, ...data.upcoming, ...data.recent],
+      [`standings:${slug}`, key, `league:${slug}`], () => fetchLeagueData(slug));
+  }
+  return data;
 }
 
 function applyRecentForm(standings: StandingEntry[], recentMatches: Match[]): void {
@@ -425,7 +433,7 @@ async function fetchAllActiveCompetitions(): Promise<Map<string, CompEntry[]>> {
     const config = COMPETITIONS[compSlug];
     if (!config) return;
     try {
-      const [events, ranks] = await Promise.all([
+      const [{ events }, ranks] = await Promise.all([
         fetchSeasonEvents(compSlug),
         EURO_COMPS.includes(compSlug) ? fetchLeaguePhaseRanks(compSlug) : undefined,
       ]);
@@ -521,6 +529,7 @@ async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
     changes: tableChanges(shown, history),
     news: rankNews(news, latestResults, next, shown, slug),
     insights: computeInsights(standings, slug),
+    fixturesReadAt: matches.readAt,
     tableReadAt: standings.length > 0 ? iso(tableReadAt) : undefined,
     oddsReadAt: kalshiOdds ? iso(leagueOddsReadAt(slug)) : undefined,
   };

@@ -1,6 +1,7 @@
+import { planFixtureRefresh } from "./fixture-refresh";
 import { DOMESTIC_CUP_CONFIG, type DomesticCupData, type DomesticCupMatch, type DomesticCupFavorite } from "@shared/schema";
 import { cached, getCacheTTL } from "./cache";
-import { cupStatuses, displayStatus, eventRound, eventsReadAt, fetchSeasonEvents, isPlaceholder, matchState, type MatchState } from "./cup-events";
+import { cupStatuses, cupFixture, eventRound, currentSeasonEvents, fetchSeasonEvents, isPlaceholder, matchState, type MatchState } from "./cup-events";
 import { fetchCupWinnerOdds, settledValues, sortFavorites } from "./european-cups";
 import { extractOdds } from "./match-odds";
 import { darkLogo, sameTeam } from "./team-names";
@@ -31,8 +32,7 @@ export function parseEvent(event: any): (DomesticCupMatch & { state: MatchState 
   return {
     state,
     id: event.id || "",
-    date: event.date || "",
-    status: displayStatus(event),
+    ...cupFixture(event),
     statusText: event.status?.type?.description || "Scheduled",
     homeTeam: team(home),
     awayTeam: team(away),
@@ -65,7 +65,7 @@ export async function fetchDomesticCupData(slug: string): Promise<DomesticCupDat
     const config = DOMESTIC_CUP_CONFIG[slug];
     if (!config) throw new Error(`Unknown domestic cup: ${slug}`);
 
-    const events = await fetchSeasonEvents(config.espnSlug); // oldest first
+    const { events, readAt } = await fetchSeasonEvents(config.espnSlug); // oldest first
     const matches = events.map(parseEvent).filter((m): m is NonNullable<typeof m> => m !== null);
     const strip = ({ state: _state, ...match }: (typeof matches)[number]): DomesticCupMatch => match;
 
@@ -79,6 +79,10 @@ export async function fetchDomesticCupData(slug: string): Promise<DomesticCupDat
     // Fixtures define the current round; results only when none are named
     // (otherwise 16 finished Third Round ties outvote 8 posted Fourth Round ones).
     const next = [...live, ...upcoming];
+    if (currentSeasonEvents(config.espnSlug, events)) {
+      planFixtureRefresh(slug, events.map(cupFixture),
+        [`events:${config.espnSlug}`, `domestic-cup:${slug}`], () => fetchDomesticCupData(slug));
+    }
     const nextRounds = next.map(m => m.round).filter(Boolean);
     const currentRound = resolveDomesticRound(
       nextRounds.length > 0 ? nextRounds : recent.map(m => m.round),
@@ -105,7 +109,7 @@ export async function fetchDomesticCupData(slug: string): Promise<DomesticCupDat
       recentResults: recent.slice(0, 8).map(strip),
       upcomingMatches: next.slice(0, 8).map(strip),
       favorites: favorites.length > 0 ? favorites : undefined,
-      lastUpdated: new Date(eventsReadAt(config.espnSlug) ?? Date.now()).toISOString(),
+      lastUpdated: readAt,
     };
   });
 }
