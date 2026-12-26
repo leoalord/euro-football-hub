@@ -209,7 +209,7 @@ export const leagueDataSchema = z.object({
   recentMatches: z.array(matchSchema),
   upcomingMatches: z.array(matchSchema),
   latestResults: z.array(matchSchema), // the latest round, most important first
-  nextMatches: z.array(matchSchema), // live games, then the next round, most at stake first
+  nextMatches: z.array(matchSchema), // live games and the next round in kickoff order
   changes: tableChangesSchema.optional(), // absent = no saved day to compare with
   news: z.array(articleSchema), // most relevant to results and races first
   insights: leagueInsightsSchema,

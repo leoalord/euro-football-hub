@@ -40,10 +40,16 @@ function checkedMatch<T extends Match | CupMatch | DomesticCupMatch>(match: T, r
   };
 }
 
+// Rank determines which matches get context. The schedule always follows kickoff time.
+export function byKickoff(a: { date: string }, b: { date: string }) {
+  return Date.parse(a.date) - Date.parse(b.date);
+}
+
 export function leagueFixtures(league: LeagueData, now: number) {
   const finished = new Set([...league.latestResults, ...league.recentMatches].map(m => m.id));
   const check = (matches: Match[]) => matches.filter(m => !finished.has(m.id))
-    .map(m => checkedMatch(m, league.fixturesReadAt, now));
+    .map(m => checkedMatch(m, league.fixturesReadAt, now))
+    .sort(byKickoff);
   return { ...league, nextMatches: check(league.nextMatches), upcomingMatches: check(league.upcomingMatches) };
 }
 
@@ -52,7 +58,7 @@ export function cupFixtures(cup: EuropeanCupData, now: number): EuropeanCupData 
   const phase = cup.leaguePhase;
   return {
     ...cup,
-    leaguePhase: phase && { ...phase, upcomingMatches: phase.upcomingMatches.map(check) },
+    leaguePhase: phase && { ...phase, upcomingMatches: phase.upcomingMatches.map(check).sort(byKickoff) },
     rounds: cup.rounds.map(round => ({
       ...round,
       ties: round.ties.map(tie => {
@@ -66,5 +72,5 @@ export function cupFixtures(cup: EuropeanCupData, now: number): EuropeanCupData 
 }
 
 export function domesticFixtures(cup: DomesticCupData, now: number) {
-  return { ...cup, upcomingMatches: cup.upcomingMatches.map(m => checkedMatch(m, cup.lastUpdated, now)) };
+  return { ...cup, upcomingMatches: cup.upcomingMatches.map(m => checkedMatch(m, cup.lastUpdated, now)).sort(byKickoff) };
 }

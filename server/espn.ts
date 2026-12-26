@@ -1,4 +1,4 @@
-import { isPlaying } from "@shared/fixture-status";
+import { byKickoff, isPlaying } from "@shared/fixture-status";
 import { planFixtureRefresh } from "./fixture-refresh";
 import { darkLogo } from "./team-names";
 import { LEAGUES, COMPETITIONS, LEAGUE_CUPS, EURO_COMPS, type Chance, type LeagueSlug, type StandingEntry, type Match, type Article, type LeagueData, type LeagueInsights } from "@shared/schema";
@@ -525,7 +525,7 @@ async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
     recentMatches,
     upcomingMatches: matches.upcoming,
     latestResults,
-    nextMatches: [...matches.live, ...next, ...calledOff],
+    nextMatches: [...matches.live, ...next, ...calledOff].sort(byKickoff),
     changes: tableChanges(shown, history),
     news: rankNews(news, latestResults, next, shown, slug),
     insights: computeInsights(standings, slug),

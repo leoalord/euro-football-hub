@@ -140,3 +140,19 @@ test("stale cup scores disappear from domestic games, league phase and incomplet
   assert.equal(cup.rounds[0].ties[0].aggregateScore, undefined);
   assert.equal(cup.rounds[0].ties[0].matches[0].homeTeam.score, null);
 });
+
+test("Fixtures and Overview order ranked matches by day and kickoff, keeping match context", () => {
+  const scheduled = (id: string, date: string) => ({ id, date, status: "Scheduled" } as Match);
+  const first = scheduled("first", "2026-12-27T14:00Z");
+  const second = scheduled("second", "2026-12-27T16:30Z");
+  const later = { ...scheduled("later", "2026-12-30T19:30Z"), importance: 95 };
+  const last = { ...scheduled("last", "2026-12-30T20:15Z"), importance: 99 };
+  const ranked = [last, later, second, first];
+  const league = {
+    nextMatches: ranked, upcomingMatches: [...ranked], recentMatches: [], latestResults: [],
+  } as LeagueData;
+  const view = leagueFixtures(league, start);
+  assert.deepEqual(view.nextMatches, [first, second, later, last]);
+  assert.deepEqual(view.upcomingMatches, view.nextMatches);
+  assert.equal(ranked[0], last, "don't reorder the cached response in place");
+});
