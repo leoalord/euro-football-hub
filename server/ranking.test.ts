@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import type { LeagueSlug, Match, StandingEntry } from "@shared/schema";
 import type { SavedRow } from "./changes.ts";
-import { closingOdds } from "./closing-odds.ts";
+import { closingOdds, isPriced } from "./closing-odds.ts";
 import { currentTable, estimatedChances, lateGoal, latestRound, raceEdges, rankResults, rankUpcoming, splitBatches, surprise, tableBefore } from "./ranking.ts";
 
 // Real tables, results and DraftKings closing odds from ESPN, read on 25 December 2026
@@ -101,7 +101,7 @@ test("a favorite's routine win doesn't become news when its odds are missing", (
 
 test("when a new round has started, each result is explained by its own table", () => {
   // Real results, then one made-up next result added to the real table
-  const next = (slug: LeagueSlug, home: string, away: string, score: [number, number]) => {
+  const next = (slug: LeagueSlug, home: string, away: string, score: [number, number], tableReadAt?: number) => {
     const { standings, finished } = real[slug];
     const team = (n: string) => standings.find(t => t.teamName === n)!;
     const side = (n: string, s: number) => ({ id: team(n).teamId, name: n, abbreviation: "", logo: "", score: s });
@@ -111,11 +111,39 @@ test("when a new round has started, each result is explained by its own table", 
       return add == null ? t : { ...t, points: t.points + add, gamesPlayed: t.gamesPlayed + 1, gamesRemaining: t.gamesRemaining! - 1 };
     }).sort((a, b) => b.points - a.points || a.rank - b.rank).map((t, i) => ({ ...t, rank: i + 1, zone: standings[i].zone }));
     const extra: Match = { id: "new", date: "2027-01-08T19:30Z", status: "Full Time", homeTeam: side(home, score[0]), awayTeam: side(away, score[1]) };
-    return rankResults({ slug, standings: table, finished: [...finished, extra] });
+    return rankResults({ slug, standings: table, finished: [...finished, extra], tableReadAt });
   };
   const reason = (list: Match[], home: string) => list.find(m => m.homeTeam.name === home && m.id !== "new")!.reason?.text;
   assert.equal(reason(next("ger.1", "Borussia Dortmund", "Mainz", [3, 0]), "RB Leipzig"), "Borussia Dortmund lost top spot");
   assert.doesNotMatch(reason(next("eng.1", "Aston Villa", "Leeds United", [1, 0]), "Chelsea") ?? "", /moved into/);
+  // Two hours after kickoff the table may or may not have the new result, so nothing is said about any table
+  const early = next("eng.1", "Coventry City", "Brentford", [0, 1], Date.parse("2027-01-08T21:33Z"));
+  assert.ok(early.every(m => !m.reason || ["surprise", "late"].includes(m.reason.kind)));
+  assert.ok(early.every(m => !/apart|clear|points/.test(m.reason?.text ?? "")));
+});
+
+test("missing scores and incomplete tables give no claims and don't crash", () => {
+  const { standings, finished } = real["eng.1"];
+  const broken = finished.map(m => (m.homeTeam.name === "Brentford" ? { ...m, homeTeam: { ...m.homeTeam, score: null } } : m));
+  const list = rankResults({ slug: "eng.1", standings, finished: broken });
+  assert.equal(list.length, 10);
+  assert.equal(list[9].homeTeam.name, "Brentford");
+  assert.ok(list.every(m => !["table", "rivals", "position"].includes(m.reason?.kind ?? "")));
+  const one = rankResults({ slug: "eng.1", standings: standings.slice(0, 1), finished });
+  assert.ok(one.length > 0 && one.every(m => m.reason?.kind !== "table"));
+});
+
+test("a chance that moved against the result isn't given as its reason", () => {
+  const { standings, finished } = real["ita.1"];
+  const roma = standings.find(t => t.teamName === "AS Roma")!;
+  const table = standings.map(t => (t === roma ? { ...t, titleChance: { pct: 12, label: "12%" } } : t));
+  const saved = (titlePct: number): SavedRow[] => [{
+    day: "2026-12-19", teamId: roma.teamId, rank: 4, points: roma.points, gamesPlayed: roma.gamesPlayed - 1, titlePct,
+    titleLabel: `${titlePct}%`, relegationPct: null, relegationLabel: null, oddsReadAt: "2026-12-19T00:05:00Z",
+  }];
+  const reason = (pct: number) => rankResults({ slug: "ita.1", standings: table, finished, history: saved(pct) }).find(m => m.homeTeam.name === "AS Roma")!.reason;
+  assert.notEqual(reason(6)?.kind, "chance"); // up after losing 3-0
+  assert.equal(reason(20)?.text, "AS Roma title chance down 8 percentage points since Dec 19");
 });
 
 test("a result's reason never points the other way from the result", () => {
@@ -188,7 +216,7 @@ test("chance moves count only when this was the team's one game in between", () 
     relegationPct: null, relegationLabel: null, oddsReadAt: "2027-03-06T00:05:00Z", ...extra,
   });
   const result = [game(2, 12, [1, 0], [60, 22, 18])];
-  assert.equal(order(result, { standings, history: [row(27)] })[0].reason?.text, "Team 2 title chance up 12 points since Mar 6");
+  assert.equal(order(result, { standings, history: [row(27)] })[0].reason?.text, "Team 2 title chance up 12 percentage points since Mar 6");
   assert.notEqual(order(result, { standings, history: [row(26)] })[0].reason?.kind, "chance");
   assert.notEqual(order(result, { standings, history: [row(27, { oddsReadAt: "2027-03-06T15:30:00Z" })] })[0].reason?.kind, "chance");
   assert.notEqual(order(result, { standings, history: [row(27, { titlePct: null, titleLabel: null })] })[0].reason?.kind, "chance");
@@ -239,4 +267,7 @@ test("closing odds come only from DraftKings' pre-match line", () => {
   assert.equal(closingOdds({ pickcenter: [book("200", "+30000"), book("100", "+105")] })!.homePct, 47);
   assert.equal(closingOdds({ pickcenter: [book("200", "+30000")] }), undefined);
   assert.equal(closingOdds({}), undefined);
+  // Two of three prices are as good as none, so the full set is still looked up
+  assert.equal(isPriced({ ...game(1, 2, [1, 0]), odds: { homePct: undefined, awayPct: 20, drawPct: 20 } }), false);
+  assert.equal(isPriced(game(1, 2, [1, 0], [50, 30, 20])), true);
 });

@@ -103,6 +103,12 @@ test("hand-written notes expire", () => {
   assert.equal(computeInsights(table("eng.1"), "eng.1", new Date("2027-02-01")).notes, undefined);
 });
 
+test("the Marseille note goes away once the table includes the deduction", () => {
+  const notes = (points: number) => computeInsights(simple([35, 24], 14).map((t, i) => (i ? { ...t, teamName: "Marseille", wins: 9, draws: 0, points } : t)), "fra.1", new Date("2026-12-25")).notes;
+  assert.equal(notes(27)?.[0].column, "points");
+  assert.equal(notes(26), undefined);
+});
+
 test("a European place below a gap is dropped, relegation places stay", () => {
   const rows = [
     ["Champions League", 20], ["Europa League", 20], [undefined, 20], ["Europa League", 20], ["Relegation zone", 20],

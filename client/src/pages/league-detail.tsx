@@ -7,7 +7,7 @@ import { ChangesNote, COMP_COLORS, FormIndicator, LeagueTable, ReadTimes, TableK
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LeagueFacts } from "@/components/league-facts";
+import { LeagueFacts, TableNotes } from "@/components/league-facts";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { hasUpdate, UpdateBody, useSiteUpdates } from "@/components/site-update";
 import { ReasonText } from "@/components/match-list";
@@ -234,8 +234,9 @@ export default function LeagueDetail() {
           <TabsContent value="standings" className="mt-4">
             <ChangesNote changes={data.changes} />
             <Card className="bg-card border-card-border overflow-hidden">
-              <LeagueTable standings={data.standings} changes={data.changes} detailed />
+              <LeagueTable standings={data.standings} changes={data.changes} notes={data.insights?.notes} detailed />
             </Card>
+            <div className="mt-3 empty:hidden"><TableNotes league={data} /></div>
             <div className="mt-6 grid gap-8 md:grid-cols-2">
               {hasUpdate(updates, slug) && (
                 <section>

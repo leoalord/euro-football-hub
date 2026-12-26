@@ -262,18 +262,32 @@ const isRelegationZone = (zone?: string) => /relegation/i.test(zone || "");
 const points = (n: number) => `${n} point${n === 1 ? "" : "s"}`;
 
 // Written by hand, so each one expires: an old note would be false information.
-const CONTEXT_NOTES: { slug: LeagueSlug; until: string; text: string }[] = [
+const CONTEXT_NOTES: { slug: LeagueSlug; until: string; teamName: string; column: "points" | "relegation"; text: string; url: string; applies?: (team: StandingEntry) => boolean }[] = [
   {
     slug: "eng.1",
     until: "2027-01-20",
-    text: "Manchester City's relegation chance probably reflects the pending ruling on Premier League charges rather than results. No points have been deducted.",
+    teamName: "Manchester City",
+    column: "relegation",
+    // Read on 25 December 2026: the appeal hearing is over and the decision is due by 20 January
+    text: "Manchester City were found guilty of breaking financial rules and have appealed. As of Dec 25 no punishment was set, but a points deduction is possible.",
+    url: "https://www.premierleague.com/en/news/4727779/premier-league-statement-manchester-city-fc",
+  },
+  {
+    slug: "fra.1",
+    until: "2027-06-30",
+    teamName: "Marseille",
+    column: "points",
+    text: "Marseille were docked one point on Dec 17 for missing financial targets. ESPN's table, used here, doesn't include it yet.",
+    url: "https://www.espn.com/soccer/story/_/id/50817775/marseille-docked-one-point-financial-watchdog-ruling",
+    applies: team => team.points === team.wins * 3 + team.draws,
   },
 ];
 
 /** Plain statements read straight off the table. */
 export function computeInsights(standings: StandingEntry[], slug: LeagueSlug, now = new Date()): LeagueInsights {
   if (standings.length < 2) return {};
-  const notes = CONTEXT_NOTES.filter(n => n.slug === slug && now < new Date(n.until)).map(n => n.text);
+  const notes = CONTEXT_NOTES.filter(n => n.slug === slug && now < new Date(n.until))
+    .filter(n => standings.some(t => t.teamName === n.teamName && (n.applies?.(t) ?? true))).map(({ teamName, column, text, url }) => ({ teamName, column, text, url }));
   const insights: LeagueInsights = notes.length > 0 ? { notes } : {};
   const [leader, second] = standings;
 

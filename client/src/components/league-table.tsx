@@ -92,12 +92,15 @@ export function ChangesNote({ changes }: { changes?: TableChanges }) {
   );
 }
 
-function ChanceCell({ chance, kind, confirmed, move, since }: {
+const NoteSign = () => <span className="font-normal" aria-label="see the note under the table">†</span>;
+
+function ChanceCell({ chance, kind, confirmed, move, since, noted = false }: {
   chance?: Chance;
   kind: "title" | "relegation";
   confirmed?: StandingEntry["confirmed"];
   move?: ChanceMove;
   since?: string;
+  noted?: boolean;
 }) {
   const cell = "text-right py-2 px-1 xl:px-2 tabular-nums whitespace-nowrap";
   if (confirmed) {
@@ -123,11 +126,11 @@ function ChanceCell({ chance, kind, confirmed, move, since }: {
   return (
     <td className={`${cell} ${color}`} title={note}>
       {move && since && (
-        <span className="hidden sm:inline mr-1.5"><ChanceMark move={move} kind={kind} since={since} /></span>
+        <span className="hidden xl:inline mr-1.5"><ChanceMark move={move} kind={kind} since={since} /></span>
       )}
-      {chance.label}{chance.thin && <span aria-label="rough figure">*</span>}
+      {chance.label}{chance.thin && <span aria-label="rough figure">*</span>}{noted && <NoteSign />}
       {move && since && (
-        <span className="block sm:hidden leading-none pb-0.5"><ChanceMark move={move} kind={kind} since={since} /></span>
+        <span className="block xl:hidden leading-none pb-0.5"><ChanceMark move={move} kind={kind} since={since} /></span>
       )}
     </td>
   );
@@ -146,7 +149,7 @@ function ChanceMark({ move, kind, since }: { move: ChanceMove; kind: "title" | "
 }
 
 /** Every team in the league, with both chances on each row and what moved since the saved day. */
-export function LeagueTable({ standings, changes, detailed = false }: { standings: StandingEntry[]; changes?: TableChanges; detailed?: boolean }) {
+export function LeagueTable({ standings, changes, notes = [], detailed = false }: { standings: StandingEntry[]; changes?: TableChanges; notes?: { teamName: string; column: "points" | "relegation" }[]; detailed?: boolean }) {
   if (standings.length === 0) {
     return <p className="px-4 py-6 text-center text-base text-muted-foreground">The table is unavailable right now.</p>;
   }
@@ -172,6 +175,7 @@ export function LeagueTable({ standings, changes, detailed = false }: { standing
       <tbody>
         {standings.map(team => {
           const change = changes?.teams[team.teamId];
+          const noted = (column: "points" | "relegation") => notes.some(n => n.teamName === team.teamName && n.column === column);
           const places = change?.wasRank ? change.wasRank - team.rank : 0;
           const placeMark = places !== 0 && (
             <MoveMark
@@ -198,7 +202,7 @@ export function LeagueTable({ standings, changes, detailed = false }: { standing
                 <img src={team.teamLogo} alt="" className="w-5 h-5 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
                 {/* On phones names wrap and badges sit underneath, so neither gets cut off. */}
                 <div className="min-w-0 sm:flex sm:items-center sm:gap-2">
-                  <span className="block font-medium leading-snug text-foreground sm:truncate" title={team.teamName}>{team.teamName}</span>
+                  <span className="block font-medium leading-snug text-foreground [overflow-wrap:anywhere] sm:truncate" title={team.teamName}>{team.teamName.replace("Mönchengladbach", "Mönchen\u00adgladbach")}</span>
                   <span className={detailed ? "flex-shrink-0" : "flex-shrink-0 hidden sm:inline lg:hidden xl:inline"}>
                     <CompetitionBadges competitions={team.activeCompetitions} />
                   </span>
@@ -212,12 +216,12 @@ export function LeagueTable({ standings, changes, detailed = false }: { standing
             <td className="text-right py-2 px-1 xl:px-2 tabular-nums text-muted-foreground hidden sm:table-cell">
               {team.goalDifference > 0 ? `+${team.goalDifference}` : team.goalDifference}
             </td>
-            <td className="text-right py-2 px-1 xl:px-2 tabular-nums font-semibold text-foreground">{team.points}</td>
+            <td className="text-right py-2 px-1 xl:px-2 tabular-nums font-semibold text-foreground">{team.points}{noted("points") && <NoteSign />}</td>
             <td className={`text-center py-2 px-1 xl:px-2 hidden sm:table-cell`}>
               <FormIndicator form={team.recentForm} />
             </td>
             <ChanceCell chance={team.titleChance} kind="title" confirmed={team.confirmed} move={change?.title} since={changes?.since} />
-            <ChanceCell chance={team.relegationChance} kind="relegation" confirmed={team.confirmed} move={change?.relegation} since={changes?.since} />
+            <ChanceCell chance={team.relegationChance} kind="relegation" confirmed={team.confirmed} move={change?.relegation} since={changes?.since} noted={noted("relegation")} />
           </tr>
           );
         })}

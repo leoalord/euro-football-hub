@@ -6,11 +6,14 @@ const DAY = 24 * 60 * 60 * 1000;
 const MAX_AGE = 14 * DAY;
 /** Roundups tag a dozen teams or more, so their tags say nothing about any one of them. */
 const MAX_TEAMS = 4;
-const FILLER = /transfer (rumou?rs|news|talk)|rumou?rs|\bkits?\b|jersey|how to watch|kick-?off time|sweaters?|power ranking|ranking the|quiz/i;
+const FILLER = /transfer (rumou?rs|news|talk)|rumou?rs|\bkits?\b|jersey|how to watch|kick-?off time|sweaters?|signing\b|transfer target|power ranking|ranking the|quiz/i;
 
 const HIGHLIGHTS = /highlights/i;
+const OTHER_COMPETITION = /intercontinental|club world cup|world cup|super cup|supercopa|supercoppa/i;
+/** "Go 11 points clear" stops being true once a later match is played. */
+const TABLE_CLAIM = /points? (clear|ahead|behind|adrift|off)|\bgo(es)? (top|clear|second|third)|moves? (top|clear)|into top/i;
 /** A team tag alone doesn't make a story about the race: police calls and awards carry one too. */
-const ABOUT_FOOTBALL = /title|relegat|race|lead(s|er|ers)?\b|\btop\b|table|points?\b|docked|\bw[io]n(s|ning)?\b|beat|loss|lose|defeat|dr[ae]w|slump|unbeaten|record|injur|out for|sidelined|miss(es)?\b|\bbans?\b|banned|suspen|sack|appoint|boss|coach|manager/i;
+const ABOUT_FOOTBALL = /title|relegat|race|lead(s|er|ers)?\b|\btop\b|table|points?\b|docked|\bw[io]n(s|ning)?\b|beat|loss|lose|defeat|dr[ae]w|slump|unbeaten|record|injur|out for|sidelined|miss(es)?\b|\bbans?\b|banned|suspen|sack|appoint|boss|coach|manager|charges|verdict|appeal|punish/i;
 
 const words = (headline: string) => new Set(headline.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").split(/\s+/).filter(w => w.length > 3));
 
@@ -33,6 +36,9 @@ export function isDuplicate(a: Article, b: Article): boolean {
   return close && sharesTeam(a, b) && sameTeams(a, b) && similar(a.headline, b.headline);
 }
 
+const isOutdated = (a: Article, results: Match[]) =>
+  TABLE_CLAIM.test(a.headline) && results.some(m => Date.parse(m.date) > Date.parse(a.published));
+
 export function rankNews(articles: Article[], results: Match[], upcoming: Match[], standings: StandingEntry[], slug: LeagueSlug, now = Date.now()): Article[] {
   const edges = raceEdges(standings, slug);
   const table = currentTable(standings);
@@ -47,7 +53,12 @@ export function rankNews(articles: Article[], results: Match[], upcoming: Match[
   const score = (a: Article): number => {
     if (FILLER.test(a.headline)) return 0;
     if (HIGHLIGHTS.test(a.headline)) return 7; // a video of a result already listed
+    if (OTHER_COMPETITION.test(a.headline)) return 6;
+    if (isOutdated(a, results)) return 6;
+    // ESPN also tags opinion and transfer talk with a team's next match
+    const relevant = ABOUT_FOOTBALL.test(`${a.headline} ${a.description}`);
     if (a.eventId && resultWeight.has(a.eventId)) return 60 + 40 * resultWeight.get(a.eventId)!;
+    if (a.eventId && nextWeight.has(a.eventId) && !relevant) return 9;
     if (a.eventId && nextWeight.has(a.eventId)) return 15 + 35 * nextWeight.get(a.eventId)!;
     if (a.eventId) return 3; // about a match before the latest round
     const teams = a.teamIds ?? [];
@@ -58,7 +69,7 @@ export function rankNews(articles: Article[], results: Match[], upcoming: Match[
     const race = Math.max(0, ...teams.map(id => teamStake(table, id, edges)));
     // Most of a story's value is gone after a few days
     const fresh = Math.max(0.3, 1 - (now - Date.parse(a.published)) / (7 * DAY));
-    return 10 + (25 * result + 20 * race) * fresh * (ABOUT_FOOTBALL.test(`${a.headline} ${a.description}`) ? 1 : 0.3);
+    return 10 + (25 * result + 20 * race) * fresh * (relevant ? 1 : 0.3);
   };
 
   const newestFirst = articles
@@ -80,11 +91,27 @@ export function rankNews(articles: Article[], results: Match[], upcoming: Match[
     .map(({ article }) => article);
 }
 
-/** The headlines for the page with every league: each league's best, skipping any already shown above. */
-export function withoutRepeats(leagues: LeagueData[]): LeagueData[] {
+const FRESH = 10 * DAY;
+const PER_TEAM = 3;
+
+/**
+ * The headlines for the page with every league: each league's best, skipping any already shown above. Older
+ * stories stay only when they are about a listed match, and no team fills the list alone. A short list beats
+ * filler or a headline the table has overtaken.
+ */
+export function withoutRepeats(leagues: LeagueData[], now = Date.now()): LeagueData[] {
   const seen = new Set<string>();
   return leagues.map(league => {
-    const news = league.news.filter(a => !seen.has(a.url)).slice(0, HEADLINES);
+    const listed = new Set([...(league.latestResults ?? []), ...(league.nextMatches ?? [])].map(m => m.id));
+    const perTeam = new Map<string, number>();
+    const news = league.news.filter(a => {
+      if (seen.has(a.url) || FILLER.test(a.headline) || isOutdated(a, league.latestResults ?? [])) return false;
+      if (now - Date.parse(a.published) > FRESH && !(a.eventId && listed.has(a.eventId))) return false;
+      const team = a.teamIds?.length === 1 ? a.teamIds[0] : undefined;
+      if (!team) return true;
+      perTeam.set(team, (perTeam.get(team) ?? 0) + 1);
+      return perTeam.get(team)! <= PER_TEAM;
+    }).slice(0, HEADLINES);
     news.forEach(a => seen.add(a.url));
     return { ...league, news };
   });

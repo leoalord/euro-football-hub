@@ -2,11 +2,11 @@ import { useCachedQuery } from "@/hooks/use-cached-query";
 import { HEADLINES, type Article, type DashboardData, type LeagueData, type SiteUpdates } from "@shared/schema";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "wouter";
-import { ArrowRight } from "lucide-react";
+import { ArrowDown, ArrowRight } from "lucide-react";
 import { ChangesNote, COMP_COLORS, LeagueTable, ReadTimes, TableKey } from "@/components/league-table";
 import { hasUpdate, UpdateBody, useSiteUpdates } from "@/components/site-update";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LeagueFacts } from "@/components/league-facts";
+import { LeagueFacts, TableNotes } from "@/components/league-facts";
 import { isLive, MatchList } from "@/components/match-list";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { linkSite, track } from "@/lib/analytics";
@@ -21,9 +21,9 @@ const BADGES = [
   ]],
 ] as const;
 
-function Block({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+function Block({ title, note, className = "", children }: { title: string; note?: string; className?: string; children: ReactNode }) {
   return (
-    <section className="px-4 py-4 border-b border-border last:border-0">
+    <section className={`px-4 py-4 border-b border-border last:border-0 ${className}`}>
       <div className="flex items-baseline justify-between gap-3 mb-2.5">
         <h3 className="text-[15px] font-semibold text-foreground">{title}</h3>
         {note && <span className="text-xs text-muted-foreground">{note}</span>}
@@ -57,12 +57,35 @@ function News({ articles, league }: { articles: Article[]; league: string }) {
   );
 }
 
+/** Whether a scrolling box has more below what is showing. */
+function useMoreBelow() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  const check = () => {
+    const box = ref.current;
+    if (box) setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 24);
+  };
+  useEffect(() => {
+    if (!ref.current) return;
+    const observer = new ResizeObserver(check);
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, more, check };
+}
+
+/** Biggest results shown before everything else: three beside the table, two above it on a phone. */
+const TOP = 3;
+const TOP_PHONE = 2;
+
 function LeagueSection({ league, updates }: { league: LeagueData; updates?: SiteUpdates }) {
   const { latestResults, nextMatches } = league;
   const news = league.news.slice(0, HEADLINES);
-  const biggest = latestResults.slice(0, 3);
+  const { ref: panel, more, check } = useMoreBelow();
+  const [open, setOpen] = useState(false); // phones only: fixtures and headlines wait behind a button
+  const extra = open ? "" : "hidden lg:block";
   const scrolled = useRef(false);
-  const onScroll = () => {
+  const countUse = () => {
     if (scrolled.current) return;
     scrolled.current = true;
     track("panel-scroll", { league: league.name });
@@ -86,47 +109,64 @@ function LeagueSection({ league, updates }: { league: LeagueData; updates?: Site
         </Link>
       </div>
       {/* On phones the panel is far below the table, so the results that mattered come first */}
-      {biggest.length > 0 && (
+      {latestResults.length > 0 && (
         <div className="lg:hidden mb-6 rounded-lg border border-border bg-card">
-          <Block title="Biggest results"><MatchList matches={biggest.slice(0, 2)} /></Block>
+          <Block title="Biggest results"><MatchList matches={latestResults.slice(0, TOP_PHONE)} /></Block>
         </div>
       )}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:gap-8">
+      <ChangesNote changes={league.changes} />
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:gap-x-8 lg:gap-y-3">
         <div className="min-w-0">
-          <ChangesNote changes={league.changes} />
-          <LeagueTable standings={league.standings} changes={league.changes} />
+          <LeagueTable standings={league.standings} changes={league.changes} notes={league.insights?.notes} />
         </div>
-        {/* On desktop the table sets the height and this scrolls inside it */}
-        <div className="relative h-[26rem] lg:h-auto lg:min-h-[26rem]">
+        <div className="empty:hidden lg:row-start-2"><TableNotes league={league} /></div>
+        {/* On desktop the table sets the height and this scrolls inside it; on phones it is part of the page */}
+        <div className="relative overflow-hidden rounded-lg border border-border bg-card lg:col-start-2 lg:row-start-1 lg:min-h-[26rem]">
           <div
-            className="absolute inset-0 overflow-y-auto rounded-lg border border-border bg-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+            ref={panel}
+            className="lg:absolute lg:inset-0 lg:overflow-y-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
             role="region"
             aria-label={`${league.name} news and matches`}
             tabIndex={0}
-            onScroll={onScroll}
+            onScroll={() => { countUse(); check(); }}
             data-testid={`panel-${league.slug}`}
           >
-            {biggest.length > 0 && (
-              <div className="hidden lg:block border-b border-border">
-                <Block title="Biggest results"><MatchList matches={biggest} /></Block>
-              </div>
+            {latestResults.length > 0 && (
+              <Block title="Biggest results" className="hidden lg:block"><MatchList matches={latestResults.slice(0, TOP)} /></Block>
             )}
             {hasUpdate(updates, league.slug) && <Block title="Latest update"><UpdateBody data={updates} scope={league.slug} /></Block>}
             <Block title="The races"><LeagueFacts league={league} /></Block>
-            {latestResults.length > biggest.length && (
-              <Block title="Other results" note="Biggest first"><MatchList matches={latestResults.slice(biggest.length)} /></Block>
-            )}
-            {nextMatches.length > 0 && (
-              <Block title={nextMatches.some(isLive) ? "Live and next" : "Next matches"} note="Most at stake first">
-                <MatchList matches={nextMatches} />
-                {nextMatches.some(m => m.odds?.homePct != null) && (
-                  <p className="mt-2.5 text-xs text-muted-foreground">Percentages are win chances from DraftKings odds.</p>
-                )}
+            {latestResults.length > TOP_PHONE && (
+              <Block title="Other results" note="Biggest first" className={latestResults.length > TOP ? "" : "lg:hidden"}>
+                <div className="lg:hidden"><MatchList matches={latestResults.slice(TOP_PHONE)} /></div>
+                <div className="hidden lg:block"><MatchList matches={latestResults.slice(TOP)} /></div>
               </Block>
             )}
-            {news.length > 0 && <Block title="Headlines"><News articles={news} league={league.name} /></Block>}
-            <div className="px-4 py-3"><ReadTimes league={league} /></div>
+            {nextMatches.length > 0 && (
+              <Block title={nextMatches.some(isLive) ? "Live and next" : "Next matches"} note="Most at stake first" className={extra}>
+                <MatchList matches={nextMatches} />
+              </Block>
+            )}
+            {news.length > 0 && <Block title="Headlines" className={extra}><News articles={news} league={league.name} /></Block>}
+            <div className={`px-4 py-3 space-y-1 ${extra}`}>
+              <p className="text-xs text-muted-foreground">Win chances come from DraftKings odds before kickoff.</p>
+              <ReadTimes league={league} />
+            </div>
+            {!open && (
+              <button
+                type="button"
+                className="lg:hidden w-full px-4 py-3.5 flex items-center justify-center gap-1.5 text-sm font-medium text-foreground"
+                onClick={() => { setOpen(true); countUse(); }}
+              >
+                Next matches and headlines <ArrowDown className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
+          {more && (
+            <div className="hidden lg:flex pointer-events-none absolute inset-x-0 bottom-0 h-16 items-end justify-center pb-2 bg-gradient-to-t from-card via-card/85 to-transparent text-xs text-muted-foreground" aria-hidden="true">
+              <span className="flex items-center gap-1">More below <ArrowDown className="w-3 h-3" /></span>
+            </div>
+          )}
         </div>
       </div>
     </section>
@@ -146,13 +186,13 @@ function LeagueNav({ leagues }: { leagues: LeagueData[] }) {
     return () => window.removeEventListener("scroll", update);
   }, [leagues]);
   return (
-    <nav className="max-w-7xl mx-auto px-4 mt-1 flex gap-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Jump to a league">
+    <nav className="max-w-7xl mx-auto px-4 mt-1 flex gap-[11px] sm:gap-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Jump to a league">
       {leagues.map(league => (
         <button
           key={league.slug}
           type="button"
           aria-current={current === league.slug ? "true" : undefined}
-          className={`py-2.5 text-sm sm:text-[15px] whitespace-nowrap border-b-2 transition-colors ${current === league.slug ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          className={`py-2.5 text-[13px] sm:text-[15px] whitespace-nowrap border-b-2 transition-colors ${current === league.slug ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
           onClick={() => {
             track("league-jump", { league: league.name });
             document.getElementById(league.slug)?.scrollIntoView();

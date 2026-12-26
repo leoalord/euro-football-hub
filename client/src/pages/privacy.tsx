@@ -11,7 +11,7 @@ export default function Privacy() {
       </p>
       <p>
         Umami also counts a few actions: jumping to a league, opening a league or cup page, scrolling a league's side panel
-        for the first time on a page view, and following a news link or the source of an update. For each one we send only the name of the league or
+        for the first time on a page view (or opening the rest of it on a phone), and following a news link or the source of an update. The only details we add are the name of the league or
         cup and, for links, the site they lead to, such as espn.com. We don't send the story you opened. If your browser
         blocks Umami, nothing is counted and the site works the same.
       </p>

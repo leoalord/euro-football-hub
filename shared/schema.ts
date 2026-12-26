@@ -166,7 +166,7 @@ export const leagueInsightsSchema = z.object({
   title: z.string().optional(),
   europe: z.string().optional(),
   relegation: z.string().optional(),
-  notes: z.array(z.string()).optional(), // context the numbers can't show, e.g. a pending ruling
+  notes: z.array(z.object({ teamName: z.string(), column: z.enum(["points", "relegation"]), text: z.string(), url: z.string() })).optional(), // context the numbers can't show, e.g. a pending ruling
 });
 
 export type LeagueInsights = z.infer<typeof leagueInsightsSchema>;

@@ -73,3 +73,20 @@ test("highlight videos and off-field stories about race teams wait behind footba
     story("Team 1 manager on the title race", { teamIds: ["t1"] }),
   ]), ["Team 1 manager on the title race", "Police called to Team 1's training ground", "Team 1 vs. Team 2 - Game Highlights"]);
 });
+
+test("transfer talk, other competitions and outdated table claims don't lead", () => {
+  assert.deepEqual(rank([
+    story("Striker would be a transformative signing for Team 1", { eventId: "big", teamIds: ["t1"], type: "Media" }),
+    story("Team 2 win Intercontinental Cup", { teamIds: ["t2"] }),
+    story("Team 1 go 11 points clear", { teamIds: ["t1"], published: "2027-03-05T20:00:00Z" }),
+    story("Team 1 charges: club awaits verdict", { teamIds: ["t1"] }),
+  ]).slice(0, 1), ["Team 1 charges: club awaits verdict"]);
+});
+
+test("the main page leaves out old stories and a fourth one about the same team", () => {
+  const about = (i: number) => story(`Team 1 story ${i}`, { teamIds: ["t1"] });
+  const old = story("Old general story", { published: "2027-02-25T09:00:00Z" });
+  const report = story("Old report on a listed match", { eventId: "big", published: "2027-02-25T09:00:00Z" });
+  const [league] = withoutRepeats([{ news: [about(1), about(2), about(3), about(4), old, report, story("Rating the ugliest sweaters"), story("Team 2 go 11 points clear", { published: "2027-03-05T20:00:00Z" })], latestResults: results }] as LeagueData[], now);
+  assert.deepEqual(league.news.map(a => a.headline), ["Team 1 story 1", "Team 1 story 2", "Team 1 story 3", "Old report on a listed match"]);
+});

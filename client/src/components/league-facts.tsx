@@ -1,10 +1,26 @@
 import type { LeagueData } from "@shared/schema";
 import { Fragment } from "react";
 
+/** Explains a number in the table that results can't. The † also stands beside that number. */
+export function TableNotes({ league }: { league: LeagueData }) {
+  return (
+    <>
+      {league.insights?.notes?.map(note => (
+        <p key={note.text} className="text-[13px] leading-snug text-muted-foreground max-w-[80ch]" data-testid="table-note">
+          † {note.text}{" "}
+          <a href={note.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-foreground">
+            {new URL(note.url).hostname.replace(/^www\./, "")}
+          </a>
+        </p>
+      ))}
+    </>
+  );
+}
+
 /** The state of each race in a line, with team names in bold. */
 export function LeagueFacts({ league }: { league: LeagueData }) {
-  const { title, europe, relegation, notes = [] } = league.insights ?? {};
-  const facts = [["🏆", title], ["🌍", europe], ["🔻", relegation], ...notes.map(n => ["⚖️", n])].filter(([, text]) => text) as string[][];
+  const { title, europe, relegation } = league.insights ?? {};
+  const facts = [["🏆", title], ["🌍", europe], ["🔻", relegation]].filter(([, text]) => text) as string[][];
   if (facts.length === 0) return null;
   // Longest first, so a short name can't match inside a longer one
   const names = league.standings.map(t => t.teamName).sort((a, b) => b.length - a.length)

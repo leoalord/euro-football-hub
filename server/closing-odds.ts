@@ -46,9 +46,12 @@ async function fetchClosingOdds(slug: LeagueSlug, id: string): Promise<MatchOdds
   return (await cached(`closing-odds-try:${id}`, 30 * 60 * 1000, () => read().catch(() => null), { staleMs: 0 })) ?? undefined;
 }
 
+/** The scoreboard sometimes has two of the three prices, which is no use for a win chance. */
+export const isPriced = ({ odds }: Match) => odds?.homePct != null && odds.drawPct != null && odds.awayPct != null;
+
 export async function withClosingOdds(slug: LeagueSlug, matches: Match[]): Promise<Match[]> {
   const found = new Map<string, MatchOdds>();
-  const work = Promise.all(matches.filter(m => !m.odds).map(async m => {
+  const work = Promise.all(matches.filter(m => !isPriced(m)).map(async m => {
     const odds = await fetchClosingOdds(slug, m.id);
     if (odds) found.set(m.id, odds);
   }));
