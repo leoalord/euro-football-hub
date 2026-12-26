@@ -10,6 +10,7 @@ import { tableChanges } from "./changes";
 import { withClosingOdds } from "./closing-odds";
 import { recentHistory } from "./history";
 import { rankNews } from "./news";
+import { currentNotes, loadNotes } from "./notes";
 import { lateGoal, latestRound, rankResults, rankUpcoming } from "./ranking";
 import { getFootballSeason, isEventInWindow, scoreboardMonths } from "./season";
 
@@ -268,29 +269,7 @@ const isEuropeanZone = (zone?: string) => /champions|europa|conference/i.test(zo
 const isRelegationZone = (zone?: string) => /relegation/i.test(zone || "");
 const points = (n: number) => `${n} point${n === 1 ? "" : "s"}`;
 
-// Written by hand, so each one expires: an old note would be false information.
-const CONTEXT_NOTES: { slug: LeagueSlug; until: string; teamName: string; column: "points" | "relegation"; text: string; url: string; deducted?: { points: number; on: string } }[] = [
-  {
-    slug: "eng.1",
-    until: "2027-01-20",
-    teamName: "Manchester City",
-    column: "relegation",
-    // Read on 25 December 2026: the appeal hearing is over and the decision is due by 20 January
-    text: "Manchester City were found guilty of breaking financial rules and have appealed. As of Dec 25 no punishment was set, but a points deduction is possible.",
-    url: "https://www.skysports.com/football/news/13626611/man-city-charges-appeal-hearing-concludes-as-club-awaits-decision-over-premier-league-rule-breaches",
-  },
-  {
-    slug: "fra.1",
-    until: "2027-06-30",
-    teamName: "Marseille",
-    column: "points",
-    text: "Marseille were docked one point on Dec 17 for missing financial targets. ESPN's table doesn't show it yet, so their total here is one lower.",
-    url: "https://www.espn.com/soccer/story/_/id/50817775/marseille-docked-one-point-financial-watchdog-ruling",
-    deducted: { points: 1, on: "2026-12-17" },
-  },
-];
-
-const activeNotes = (standings: StandingEntry[], slug: LeagueSlug, now: Date) => CONTEXT_NOTES.filter(n =>
+const activeNotes = (standings: StandingEntry[], slug: LeagueSlug, now: Date) => currentNotes().filter(n =>
   n.slug === slug && now < new Date(n.until) &&
   // A deduction's note goes away once the table's points no longer add up to wins and draws alone
   standings.some(t => t.teamName === n.teamName && (!n.deducted || t.points === t.wins * 3 + t.draws)));
@@ -316,7 +295,7 @@ export function withDeductions(standings: StandingEntry[], slug: LeagueSlug, now
 
 /** Points won on the pitch, and what was docked when: a result is explained by the points that counted at the time. */
 export function earnedPoints(standings: StandingEntry[], slug: LeagueSlug, now = new Date()) {
-  const docked = CONTEXT_NOTES.filter(n => n.slug === slug && n.deducted && now < new Date(n.until));
+  const docked = currentNotes().filter(n => n.slug === slug && n.deducted && now < new Date(n.until));
   const deductions = docked.flatMap(n => standings.filter(t => t.teamName === n.teamName).map(t => ({ teamId: t.teamId, ...n.deducted! })));
   const earned = standings.map(t => (deductions.some(d => d.teamId === t.teamId) ? { ...t, points: t.wins * 3 + t.draws } : t));
   return { standings: earned, deductions };
@@ -326,7 +305,7 @@ export function earnedPoints(standings: StandingEntry[], slug: LeagueSlug, now =
 export function computeInsights(table: StandingEntry[], slug: LeagueSlug, now = new Date()): LeagueInsights {
   if (table.length < 2) return {};
   const standings = withDeductions(table, slug, now);
-  const notes = activeNotes(table, slug, now).map(({ teamName, column, text, url }) => ({ teamName, column, text, url }));
+  const notes = activeNotes(table, slug, now).map(({ teamName, column, text, url, byAi }) => ({ teamName, column, text, url, byAi }));
   const insights: LeagueInsights = notes.length > 0 ? { notes } : {};
   const [leader, second] = standings;
 
@@ -489,6 +468,7 @@ async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
       console.error(`[Kalshi] ${slug} odds unavailable:`, error);
       return null;
     }),
+    loadNotes(),
   ]);
 
   const standings = standingsRaw.map(s => ({ ...s }));

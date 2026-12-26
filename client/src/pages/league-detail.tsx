@@ -8,7 +8,7 @@ import { ChangesNote, COMP_COLORS, LeagueTable, ReadTimes, TableKey } from "@/co
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LeagueFacts, TableNotes } from "@/components/league-facts";
+import { hasFacts, LeagueFacts, TableNotes } from "@/components/league-facts";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { hasUpdate, UpdateBody, useSiteUpdates } from "@/components/site-update";
 import { calledOff, ReasonText } from "@/components/match-list";
@@ -53,11 +53,11 @@ function MatchCard({ match }: { match: Match }) {
   }
 
   return (
-    <div className={`py-2.5 px-3 rounded-lg ${
+    <div className={`py-2.5 px-2 sm:px-3 rounded-lg ${
       isLive ? 'bg-primary/5 border border-primary/20' :
       'bg-accent/30'
     }`}>
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-2 sm:gap-3">
       <div className="flex-1 min-w-0 text-right">
         <div className="flex items-center justify-end gap-2">
           <div className="flex flex-col items-end min-w-0">
@@ -95,14 +95,14 @@ function MatchCard({ match }: { match: Match }) {
           </div>
         </div>
       </div>
-      {/* Odds for upcoming */}
-      {isScheduled && match.odds && (
-        <div className="hidden sm:flex flex-col items-end text-xs text-muted-foreground">
-          {match.odds.details && <span>{match.odds.details}</span>}
-          {match.odds.overUnder && <span>O/U {match.odds.overUnder}</span>}
-        </div>
-      )}
     </div>
+    {isScheduled && !off && match.odds?.homePct != null && (
+      <dl className="mt-1.5 flex justify-center gap-x-4 text-[13px] text-muted-foreground tabular-nums" data-testid={`odds-${match.id}`}>
+        {([["Home", match.odds.homePct], ["Draw", match.odds.drawPct], ["Away", match.odds.awayPct]] as const).map(([name, pct]) => (
+          <div key={name} className="flex gap-1"><dt>{name}</dt><dd className="font-medium text-foreground">{pct}%</dd></div>
+        ))}
+      </dl>
+    )}
     {match.reason && <p className="mt-1.5 text-center text-[13px]"><ReasonText reason={match.reason} /></p>}
     </div>
   );
@@ -232,6 +232,12 @@ export default function LeagueDetail() {
           </TabsList>
 
           <TabsContent value="standings" className="mt-4">
+            {hasFacts(data) && (
+              <section className="md:hidden mb-6">
+                <h2 className="text-[15px] font-semibold text-foreground mb-2.5">The races</h2>
+                <LeagueFacts league={data} />
+              </section>
+            )}
             <ChangesNote changes={data.changes} />
             <Card className="bg-card border-card-border overflow-hidden">
               <LeagueTable standings={data.standings} changes={data.changes} notes={data.insights?.notes} detailed />
@@ -245,9 +251,13 @@ export default function LeagueDetail() {
                 </section>
               )}
               <section>
-                <h2 className="text-[15px] font-semibold text-foreground mb-2.5">The races</h2>
-                <LeagueFacts league={data} />
-                <div className="mt-3"><ReadTimes league={data} /></div>
+                {hasFacts(data) && (
+                  <div className="hidden md:block mb-3">
+                    <h2 className="text-[15px] font-semibold text-foreground mb-2.5">The races</h2>
+                    <LeagueFacts league={data} />
+                  </div>
+                )}
+                <div><ReadTimes league={data} /></div>
               </section>
             </div>
             <div className="mt-6"><TableKey league={data} /></div>
@@ -268,6 +278,11 @@ export default function LeagueDetail() {
           <TabsContent value="upcoming" className="mt-4">
             {data.nextMatches.length + later.length > 0 ? (
               <>
+                <p className="mb-4 max-w-3xl text-xs text-muted-foreground">
+                  {[...data.nextMatches, ...later].some(m => m.odds?.homePct != null)
+                    ? "Chances are for the result after 90 minutes, from DraftKings odds. They appear once a match has odds."
+                    : "Win chances appear once DraftKings has odds."}
+                </p>
                 <MatchGroup title="Next matches, most at stake first" matches={data.nextMatches} />
                 <MatchGroup title="Later" matches={later} />
               </>

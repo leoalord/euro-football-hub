@@ -7,7 +7,7 @@ import { ArrowDown, ArrowRight } from "lucide-react";
 import { ChangesNote, COMP_COLORS, LeagueTable, ReadTimes, TableKey } from "@/components/league-table";
 import { hasUpdate, UpdateBody, useSiteUpdates } from "@/components/site-update";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LeagueFacts, TableNotes } from "@/components/league-facts";
+import { hasFacts, LeagueFacts, TableNotes } from "@/components/league-facts";
 import { isLive, MatchList } from "@/components/match-list";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { linkSite, track } from "@/lib/analytics";
@@ -82,6 +82,7 @@ const TOP_PHONE = 2;
 function LeagueSection({ league, updates }: { league: LeagueData; updates?: SiteUpdates }) {
   const { latestResults, nextMatches } = league;
   const news = league.news.slice(0, HEADLINES);
+  const races = hasFacts(league);
   const rest = useRef<HTMLParagraphElement>(null);
   const { ref: panel, more, check } = useMoreBelow();
   const [open, setOpen] = useState(false); // phones only: fixtures and headlines wait behind a button
@@ -110,10 +111,11 @@ function LeagueSection({ league, updates }: { league: LeagueData; updates?: Site
           Full page <ArrowRight className="w-4 h-4" />
         </Link>
       </div>
-      {/* On phones the panel is far below the table, so the results that mattered come first */}
-      {latestResults.length > 0 && (
+      {/* On phones the panel is far below the table, so the races and the results that mattered come first */}
+      {(races || latestResults.length > 0) && (
         <div className="lg:hidden mb-6 rounded-lg border border-border bg-card">
-          <Block title="Biggest results"><MatchList matches={latestResults.slice(0, TOP_PHONE)} /></Block>
+          {races && <Block title="The races"><LeagueFacts league={league} /></Block>}
+          {latestResults.length > 0 && <Block title="Biggest results"><MatchList matches={latestResults.slice(0, TOP_PHONE)} /></Block>}
         </div>
       )}
       <ChangesNote changes={league.changes} />
@@ -137,7 +139,7 @@ function LeagueSection({ league, updates }: { league: LeagueData; updates?: Site
               <Block title="Biggest results" className="hidden lg:block"><MatchList matches={latestResults.slice(0, TOP)} /></Block>
             )}
             {hasUpdate(updates, league.slug) && <Block title="Latest update"><UpdateBody data={updates} scope={league.slug} /></Block>}
-            <Block title="The races"><LeagueFacts league={league} /></Block>
+            {races && <Block title="The races" className="hidden lg:block"><LeagueFacts league={league} /></Block>}
             {latestResults.length > TOP_PHONE && (
               <Block title="Other results" note="Biggest first" className={latestResults.length > TOP ? "" : "lg:hidden"}>
                 <div className="lg:hidden"><MatchList matches={latestResults.slice(TOP_PHONE)} /></div>

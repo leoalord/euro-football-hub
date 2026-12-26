@@ -5,5 +5,5 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-/** Lets the one name too long for a phone column break at a sensible place, with a hyphen. */
-export const breakable = (team: string) => team.replace("Mönchengladbach", "Mönchen\u00adgladbach");
+/** Lets the two names too long for a phone column break at a sensible place, with a hyphen. */
+export const breakable = (team: string) => team.replace("Mönchengladbach", "Mönchen\u00adgladbach").replace("Internazionale", "Inter\u00adnazionale");

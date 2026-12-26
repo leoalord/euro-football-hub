@@ -3,7 +3,7 @@ import { UPDATE_KINDS, type UpdateItem, type UpdateKind } from "@shared/schema";
 
 export const UPDATE_MODEL = "gpt-6.1-terra";
 
-const TRUSTED_SITES = [
+export const TRUSTED_SITES = [
   "espn.com", "bbc.com", "bbc.co.uk", "skysports.com", "theguardian.com", "reuters.com", "apnews.com",
   "uefa.com", "premierleague.com", "bundesliga.com", "legaseriea.it", "laliga.com", "ligue1.com",
 ];
@@ -83,7 +83,7 @@ List every line that contradicts FACTS. For lines marked NO SOURCE, also list an
 Lines marked SOURCED may contain details that aren't in FACTS; list those only if they contradict FACTS.
 Return an empty list if everything holds up.`;
 
-async function callOpenAI(body: Record<string, unknown>): Promise<any> {
+export async function callOpenAI(body: Record<string, unknown>): Promise<any> {
   const res = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
@@ -96,9 +96,9 @@ async function callOpenAI(body: Record<string, unknown>): Promise<any> {
   return json;
 }
 
-const jsonFormat = (name: string, schema: object) => ({ format: { type: "json_schema", name, strict: true, schema } });
+export const jsonFormat = (name: string, schema: object) => ({ format: { type: "json_schema", name, strict: true, schema } });
 
-function outputJson(response: any): any {
+export function outputJson(response: any): any {
   const parts = (response.output || []).filter((o: any) => o.type === "message").flatMap((o: any) => o.content || []);
   return JSON.parse(parts.filter((p: any) => p.type === "output_text").map((p: any) => p.text).join(""));
 }
@@ -126,7 +126,7 @@ export function pagesRead(response: any): Set<string> {
   return new Set(urls.filter(Boolean).map(pageKey).filter((k): k is string => !!k));
 }
 
-const isTrusted = (key: string) => {
+export const isTrusted = (key: string) => {
   const host = key.split("/")[0];
   return TRUSTED_SITES.some(site => host === site || host.endsWith(`.${site}`));
 };

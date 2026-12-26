@@ -1,6 +1,6 @@
 /** Runs written updates after sets of games, and serves the saved ones. */
 import { desc, gte, sql } from "drizzle-orm";
-import { EURO_CUP_CONFIG, LEAGUES, leagueSlugs, type LeagueSlug, type SiteUpdate, type SiteUpdates } from "@shared/schema";
+import { EURO_CUP_CONFIG, LEAGUES, leagueSlugs, type LeagueSlug, type SiteUpdate, type SiteUpdates, type UpdateItem } from "@shared/schema";
 import { cached, forget } from "./cache";
 import { siteUpdates } from "./db-schema";
 import { fetchLeagueData } from "./espn";
@@ -8,6 +8,7 @@ import { fetchEspnJSON } from "./espn-json";
 import { fetchEuropeanCupData } from "./european-cups";
 import { fetchHistory, getDb, historyEnabled } from "./history";
 import { eventRound } from "./cup-events";
+import { forgetNotes, reviewNotes, tableLine } from "./notes";
 import { scoreboardMonths } from "./season";
 import { dueSet, gamesToCover, planSets, type GameSet } from "./update-plan";
 import { UPDATE_MODEL, writeUpdate, type UpdateFacts } from "./update-writer";
@@ -115,7 +116,7 @@ async function buildFacts(set: { scope: string }, games: any[]): Promise<UpdateF
 }
 
 /** Reserves a set so two servers can't both pay for it. False if it's taken, done or out of tries. */
-async function claim(set: GameSet, gameIds: string[]): Promise<boolean> {
+async function claim(set: Pick<GameSet, "id" | "scope" | "lastKickoff">, gameIds: string[]): Promise<boolean> {
   const [{ runs }] = await getDb()
     .select({ runs: sql<number>`coalesce(sum(${siteUpdates.attempts}), 0)::int` })
     .from(siteUpdates).where(gte(siteUpdates.claimedAt, new Date(Date.now() - DAY)));
@@ -179,6 +180,33 @@ export async function rewriteLatest(scope: string): Promise<boolean> {
   return true;
 }
 
+let notesDay = "";
+
+/** Once a day, has the agent check the notes under the tables. Shares the daily run limit and the updates table. */
+async function checkNotes(now = new Date()): Promise<void> {
+  const day = now.toISOString().slice(0, 10);
+  if (notesDay === day || now.getUTCHours() < 8) return;
+  notesDay = day; // one try a day: a missed day costs nothing, since each note has its own end date
+  const leagues = await Promise.all(leagueSlugs.map(fetchLeagueData));
+  if (leagues.some(l => l.standings.length === 0)) throw new Error("a table is missing");
+  const set = { id: `notes:${day}`, scope: "notes", lastKickoff: Date.parse(day) };
+  if (!(await claim(set, []))) return;
+
+  const teams = Object.fromEntries(leagues.map(l => [l.slug, l.standings.map(t => t.teamName)]));
+  const tables = Object.fromEntries(leagues.map(l => [l.slug, l.standings.map(t => tableLine(t, l))]));
+  const { notes, dropped, usage } = await reviewNotes(tables, teams, now);
+  await getDb().update(siteUpdates).set({
+    publishedAt: new Date(),
+    items: notes as unknown as UpdateItem[],
+    model: UPDATE_MODEL,
+    ...usage,
+  }).where(sql`${siteUpdates.id} = ${set.id}`);
+  forgetNotes();
+  console.log(`[notes] checked: ${notes.filter(n => !n.removed).length} notes, ${dropped.length} changes dropped, ` +
+    `${usage.searches} searches, ${usage.inputTokens} in / ${usage.outputTokens} out`);
+  for (const reason of dropped) console.log(`[notes]   dropped: ${reason}`);
+}
+
 /** Only the live server writes on its own; local runs use `npm run updates:run`. */
 export function schedulerEnabled(): boolean {
   return process.env.NODE_ENV === "production" && historyEnabled() && !!process.env.OPENAI_API_KEY;
@@ -199,6 +227,11 @@ export function startUpdateScheduler(): void {
       } catch (error) {
         console.error(`[updates] ${scope} failed:`, error instanceof Error ? error.message : error);
       }
+    }
+    try {
+      await checkNotes(); // after the match updates, which come first if the daily limit is near
+    } catch (error) {
+      console.error("[notes] check failed:", error instanceof Error ? error.message : error);
     }
     busy = false;
   };

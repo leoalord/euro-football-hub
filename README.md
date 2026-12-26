@@ -8,7 +8,7 @@ A real-time dashboard tracking the top 5 European football leagues — Premier L
 - **Relegation Battle** — teams near the drop zone with gap-to-safety tracking
 - **Form Indicators** — last 5 results (W/D/L dots) for every team
 - **Competition Badges** — shows which teams are still in UCL, UEL, UECL, and domestic cups (FA Cup, DFB-Pokal, Coppa Italia, Copa del Rey, Coupe de France)
-- **Betting Odds** — DraftKings moneylines on upcoming matches
+- **Betting Odds** — home, draw and away chances on upcoming matches, from DraftKings odds
 - **Recent changes** — places gained or lost and meaningful moves in title and relegation chances, against a named day about a week earlier (needs saved history)
 - **Results by importance** — the latest results (a whole round, or the new matches and the last round while a weekend is under way) ranked by surprise, effect on the races and drama, with a short reason taken from the data (`server/ranking.ts`)
 - **Auto-refresh** — 5-minute cache during match hours, 30-minute off-peak; stale data is served instantly while a background refresh runs
@@ -140,9 +140,15 @@ TTL is still 5 minutes during typical European match hours (10:00–23:00 UTC) a
 └── dist/                # Build output (gitignored)
 ```
 
-## Notes that need a person
+## Notes under the tables
 
-`CONTEXT_NOTES` in `server/espn.ts` holds hand-written notes, such as a point deduction ESPN's table leaves out. Each has a source and an end date. Update or remove a note when the facts change.
+Some things the numbers can't show, such as a pending ruling. The first ones are in `HAND_NOTES` in `server/notes.ts`. On the live server the update agent checks them once a day after 08:00 UTC, and can reword, remove or add one.
+
+- A change needs a page on a trusted news site, confirmed by a second check. AI-written notes are labeled.
+- Every note has an end date. In its last two days the agent can renew it for a week, but only with a page confirming it still holds. Otherwise it disappears.
+- The agent never takes points off a team. A deduction ESPN's table leaves out still needs a person to add `deducted`. The agent can remove one that no longer holds.
+- Editing a note in `HAND_NOTES` overrules the agent's version of it.
+- Each check costs one or two paid OpenAI calls and counts toward the daily limit in `server/updates.ts`. It is saved in the `site_updates` table with the scope `notes`.
 
 ---
 

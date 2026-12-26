@@ -15,11 +15,14 @@ export function TableNotes({ league }: { league: LeagueData }) {
           <a href={note.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-foreground">
             {new URL(note.url).hostname.replace(/^www\./, "")}
           </a>
+          {note.byAi && " (written by AI)"}
         </p>
       ))}
     </div>
   );
 }
+
+export const hasFacts = ({ insights }: LeagueData) => !!(insights?.title || insights?.europe || insights?.relegation);
 
 /** The state of each race in a line, with team names in bold. */
 export function LeagueFacts({ league }: { league: LeagueData }) {
