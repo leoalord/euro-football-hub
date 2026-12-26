@@ -1,5 +1,5 @@
-import { ArrowRight, ChevronRight, Trophy } from "lucide-react";
-import { Link } from "wouter";
+import { ChevronRight, Trophy } from "lucide-react";
+import type { ReactNode } from "react";
 import type { LeagueData, DomesticCupData, EuropeanCupData } from "@shared/schema";
 
 type Competition = LeagueData | DomesticCupData | EuropeanCupData;
@@ -61,7 +61,7 @@ function Ribbon({ slug }: { slug: string }) {
   return <svg viewBox="0 0 800 120" preserveAspectRatio="none" className="ribbon" aria-hidden="true" fill="currentColor">{art()}</svg>;
 }
 
-export function CompetitionBanner({ competition, detail = false }: { competition: Competition; detail?: boolean }) {
+export function CompetitionBanner({ competition, detail = false, children }: { competition: Competition; detail?: boolean; children?: ReactNode }) {
   const { name, slug, logo } = competition;
   const league = "standings" in competition;
   const Heading = detail ? "h1" : "h2";
@@ -76,11 +76,8 @@ export function CompetitionBanner({ competition, detail = false }: { competition
         <Heading className="font-display outline-none" id={`${slug}-name`} tabIndex={-1}>{name}</Heading>
         {!league && <p className="round">{competition.seasonLabel && `${competition.seasonLabel} · `}{competition.currentRound} {"countryFlag" in competition && competition.countryFlag}</p>}
       </div>
-      {!detail && (league ? (
-        <Link href={`/league/${slug}`} className="league-link" aria-label={`Full ${name} page`}>
-          <span className="hidden sm:block">Full league</span><ArrowRight size={17} />
-        </Link>
-      ) : <ChevronRight className="ml-auto shrink-0" size={20} />)}
+      {children}
+      {compact && <ChevronRight className="ml-auto shrink-0" size={20} />}
     </div>
   );
 }

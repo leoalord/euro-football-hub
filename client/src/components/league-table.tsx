@@ -222,6 +222,14 @@ export function LeagueTable({ standings, changes, notes = [], detailed = false }
                   </span>
                 </div>
               </div>
+              {detailed && (
+                <div className="md:hidden mt-1 flex flex-wrap gap-x-2 text-xs text-muted-foreground tabular-nums">
+                  <span>W {team.wins}</span><span>D {team.draws}</span><span>L {team.losses}</span>
+                  <span>GF {team.goalsFor}</span><span>GA {team.goalsAgainst}</span>
+                  <span className="sm:hidden">GD {team.goalDifference}</span>
+                  <div className="sm:hidden"><FormIndicator form={team.recentForm} /></div>
+                </div>
+              )}
             </td>
             <td className="text-center py-0.5 px-1 xl:px-2 tabular-nums text-muted-foreground">{team.gamesPlayed}</td>
             {detailed && [team.wins, team.draws, team.losses, team.goalsFor, team.goalsAgainst].map((n, i) => (

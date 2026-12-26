@@ -3,7 +3,7 @@ import { breakable } from "@/lib/utils";
 import type { Match, MatchReason } from "@shared/schema";
 import { format } from "date-fns";
 
-export function ReasonText({ reason }: { reason?: MatchReason }) {
+function ReasonText({ reason }: { reason?: MatchReason }) {
   if (!reason) return null;
   return <span className={reason.kind === "surprise" ? "font-medium text-amber-800 dark:text-amber-300" : "text-foreground/80"}>{reason.text}</span>;
 }
@@ -11,7 +11,7 @@ export function ReasonText({ reason }: { reason?: MatchReason }) {
 export const isLive = (match: Match) => /progress|half/i.test(match.status);
 
 /** Called off or stopped: the listed kickoff no longer holds. */
-export const calledOff = (match: Match) => (/postpon|cancel|abandon|suspend|delay/i.exec(match.status) ? match.status : undefined);
+const calledOff = (match: Match) => (/postpon|cancel|abandon|suspend|delay/i.exec(match.status) ? match.status : undefined);
 const isOver = (match: Match) => /full|final|\bafter\b|penalt/i.test(match.status);
 
 /** Compact fixtures or results: one line per team, with the win chance or score on the right. */
@@ -47,6 +47,9 @@ export function MatchList({ matches }: { matches: Match[] }) {
             <div className="flex-1 min-w-0 space-y-1">
               {row(homeTeam, awayTeam, odds?.homePct)}
               {row(awayTeam, homeTeam, odds?.awayPct)}
+              {!played && !live && !off && !over && odds?.drawPct != null && (
+                <p className="text-xs text-muted-foreground text-right tabular-nums">Draw {odds.drawPct}%</p>
+              )}
               {match.reason && <p className="text-[13px] leading-snug pt-0.5"><ReasonText reason={match.reason} /></p>}
             </div>
           </li>
