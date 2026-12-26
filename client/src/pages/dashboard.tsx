@@ -99,13 +99,13 @@ function LeagueSection({ league, updates }: { league: LeagueData; updates?: Site
   return (
     <section
       id={league.slug}
-      className="scroll-mt-20 py-8 border-b border-border last:border-0"
+      className="scroll-mt-20 py-6 border-b border-border last:border-0"
       aria-labelledby={`${league.slug}-name`}
       data-testid={`league-card-${league.slug}`}
     >
-      <div className="flex items-center gap-3 mb-4">
-        {league.logo && <img src={league.logo} alt="" className="w-9 h-9 object-contain" crossOrigin="anonymous" />}
-        <h2 id={`${league.slug}-name`} tabIndex={-1} className="outline-none font-display text-3xl font-semibold leading-none text-foreground">{league.name}</h2>
+      <div className="flex items-center gap-2.5 mb-2">
+        {league.logo && <img src={league.logo} alt="" className="w-7 h-7 object-contain" crossOrigin="anonymous" />}
+        <h2 id={`${league.slug}-name`} tabIndex={-1} className="outline-none font-display text-2xl font-semibold leading-none text-foreground">{league.name}</h2>
         <Link
           href={`/league/${league.slug}`}
           className="ml-auto flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground whitespace-nowrap"
@@ -122,7 +122,7 @@ function LeagueSection({ league, updates }: { league: LeagueData; updates?: Site
         </div>
       )}
       <ChangesNote changes={league.changes} />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:gap-x-8 lg:gap-y-3">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-x-8 lg:gap-y-3">
         <div className="min-w-0">
           <LeagueTable standings={league.standings} changes={league.changes} notes={league.insights?.notes} />
         </div>
@@ -221,8 +221,8 @@ function LoadingSection() {
   return (
     <div className="py-8 border-b border-border">
       <Skeleton className="w-56 h-9 mb-4" />
-      <div className="grid gap-10 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
-        <Skeleton className="h-[600px]" />
+      <div className="grid gap-10 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <Skeleton className="h-[550px]" />
         <Skeleton className="h-[320px]" />
       </div>
     </div>
@@ -263,7 +263,7 @@ export default function Dashboard() {
               <span className="font-medium text-foreground">{title}</span>
               {cups.map(([code, name]) => (
                 <span key={code} className="flex items-center gap-1.5">
-                  <span className={`text-[11px] font-semibold px-1 leading-4 rounded-sm border ${COMP_COLORS[code]}`}>{code}</span>
+                  <span className={`text-[10px] font-semibold px-1 leading-[14px] rounded-sm border ${COMP_COLORS[code]}`}>{code}</span>
                   {name}
                 </span>
               ))}

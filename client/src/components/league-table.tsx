@@ -1,4 +1,5 @@
 import { breakable } from "@/lib/utils";
+import { worthShowing } from "@shared/chances";
 import type { Chance, ChanceMove, LeagueData, StandingEntry, TableChanges } from "@shared/schema";
 import { format, formatDistanceToNow } from "date-fns";
 
@@ -40,7 +41,7 @@ export function FormIndicator({ form }: { form?: string }) {
       aria-label={`Form, oldest first: ${results.map(r => r?.name ?? "Unknown").join(", ")}`}
     >
       {results.map((r, i) => (
-        <span key={i} className={`w-[9px] h-[9px] rounded-full ${r?.color ?? "bg-muted-foreground/30"}`} title={r?.name} />
+        <span key={i} className={`w-2 h-2 rounded-full ${r?.color ?? "bg-muted-foreground/30"}`} title={r?.name} />
       ))}
     </div>
   );
@@ -53,7 +54,7 @@ export function CompetitionBadges({ competitions }: { competitions?: StandingEnt
       {competitions.map(c => (
         <span
           key={c.slug}
-          className={`text-[11px] font-semibold px-1 leading-4 rounded-sm border ${COMP_COLORS[c.shortName] || "bg-muted text-muted-foreground border-border"}`}
+          className={`text-[10px] font-semibold px-1 leading-[14px] rounded-sm border ${COMP_COLORS[c.shortName] || "bg-muted text-muted-foreground border-border"}`}
           title={`Still in the ${c.name}${c.stage ? `: ${c.stage}` : ""}`}
         >
           {c.shortName}
@@ -106,15 +107,17 @@ const NoteSign = () => (
   </button>
 );
 
-function ChanceCell({ chance, kind, confirmed, move, since, noted = false }: {
+function ChanceCell({ chance, column, kind, confirmed, move, since, noted = false }: {
   chance?: Chance;
+  /** The same chance for every team, to tell who is in the running. */
+  column: (Chance | undefined)[];
   kind: "title" | "relegation";
   confirmed?: StandingEntry["confirmed"];
   move?: ChanceMove;
   since?: string;
   noted?: boolean;
 }) {
-  const cell = "text-right py-2 px-1 xl:px-2 tabular-nums whitespace-nowrap";
+  const cell = "text-right py-0.5 px-1 xl:px-2 tabular-nums whitespace-nowrap";
   if (confirmed) {
     const isThis = (confirmed === "champions") === (kind === "title");
     return (
@@ -130,6 +133,10 @@ function ChanceCell({ chance, kind, confirmed, move, since, noted = false }: {
       </td>
     );
   }
+  // A chance that has just moved is news, even when it moved out of the running
+  if (!move && !worthShowing(chance, column)) {
+    return <td className={cell} title="Under 5%"><span className="sr-only">Under 5%</span>{noted && <NoteSign />}</td>;
+  }
   const strong = !chance.upperBound && chance.pct >= 5;
   const color = strong ? (kind === "title" ? "text-yellow-300 font-semibold" : "text-red-300 font-semibold") : "text-muted-foreground";
   const note = [
@@ -138,10 +145,11 @@ function ChanceCell({ chance, kind, confirmed, move, since, noted = false }: {
   ].filter(Boolean).join(". ") || undefined;
   return (
     <td className={`${cell} ${color}`} title={note}>
-      <ChanceLabel chance={chance} />{noted && <NoteSign />}
-      {move && since && (
-        <span className="block leading-none pb-0.5"><ChanceMark move={move} kind={kind} since={since} /></span>
-      )}
+      {/* The move sits beside the figure, or under it on phones, where there is no room */}
+      <span className="inline-flex flex-col items-end sm:flex-row-reverse sm:items-baseline sm:gap-1.5">
+        <span><ChanceLabel chance={chance} />{noted && <NoteSign />}</span>
+        {move && since && <span className="leading-none sm:leading-[inherit]"><ChanceMark move={move} kind={kind} since={since} /></span>}
+      </span>
     </td>
   );
 }
@@ -168,13 +176,15 @@ export function LeagueTable({ standings, changes, notes = [], detailed = false }
   if (standings.length === 0) {
     return <p className="px-4 py-6 text-center text-base text-muted-foreground">The table is unavailable right now.</p>;
   }
+  const titles = standings.map(t => t.titleChance);
+  const relegations = standings.map(t => t.relegationChance);
   const anyMoved = !!changes && standings.some(t => changes.teams[t.teamId]?.wasRank);
-  const extra = "hidden md:table-cell text-center py-2 px-1 xl:px-2 tabular-nums text-muted-foreground";
-  const head = "font-medium py-2 px-1 xl:px-2";
+  const extra = "hidden md:table-cell text-center py-0.5 px-1 xl:px-2 tabular-nums text-muted-foreground";
+  const head = "font-medium py-1 px-1 xl:px-2";
   return (
-    <table className={"w-full text-sm sm:text-base"} data-testid="standings-table">
+    <table className="w-full text-[13px] sm:text-sm leading-[21px] sm:leading-[21px]" data-testid="standings-table">
       <thead>
-        <tr className="border-b border-border text-xs sm:text-[13px] text-muted-foreground">
+        <tr className="border-b border-border text-xs text-muted-foreground">
           <th className={`${head} text-right w-8`}><abbr title="Position" className="no-underline">#</abbr></th>
           {anyMoved && <th className="hidden sm:table-cell w-7 min-w-7 p-0"><span className="sr-only">Places moved</span></th>}
           <th className={`${head} text-left pl-2`}>Team</th>
@@ -207,14 +217,14 @@ export function LeagueTable({ standings, changes, notes = [], detailed = false }
             className="border-b border-border/40 last:border-0 hover:bg-accent/30"
             data-testid={`standing-row-${team.teamId}`}
           >
-            <td className={`text-right py-2 px-1 xl:px-2 tabular-nums text-muted-foreground ${zoneClass(team.zone)}`} title={team.zone}>
+            <td className={`text-right py-0.5 px-1 xl:px-2 tabular-nums text-muted-foreground ${zoneClass(team.zone)}`} title={team.zone}>
               {team.rank}
               {placeMark && <span className="block sm:hidden leading-none pb-0.5">{placeMark}</span>}
             </td>
-            {anyMoved && <td className="hidden sm:table-cell py-2 pl-0.5 pr-0 w-7 min-w-7 text-left">{placeMark}</td>}
-            <td className="py-2 px-1 xl:px-2 pl-2 w-full max-w-0">
+            {anyMoved && <td className="hidden sm:table-cell py-0.5 pl-0.5 pr-0 w-7 min-w-7 text-left">{placeMark}</td>}
+            <td className="py-0.5 px-1 xl:px-2 pl-2 w-full max-w-0">
               <div className="flex items-center gap-2 min-w-0">
-                <img src={team.teamLogo} alt="" className="w-5 h-5 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
+                <img src={team.teamLogo} alt="" className="w-4 h-4 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
                 {/* On phones names wrap and badges sit underneath, so neither gets cut off. */}
                 <div className="min-w-0 sm:flex sm:items-center sm:gap-2">
                   <span className="block font-medium leading-snug text-foreground [overflow-wrap:anywhere] sm:truncate" title={team.teamName}>{breakable(team.teamName)}</span>
@@ -224,19 +234,19 @@ export function LeagueTable({ standings, changes, notes = [], detailed = false }
                 </div>
               </div>
             </td>
-            <td className="text-center py-2 px-1 xl:px-2 tabular-nums text-muted-foreground">{team.gamesPlayed}</td>
+            <td className="text-center py-0.5 px-1 xl:px-2 tabular-nums text-muted-foreground">{team.gamesPlayed}</td>
             {detailed && [team.wins, team.draws, team.losses, team.goalsFor, team.goalsAgainst].map((n, i) => (
               <td key={i} className={extra}>{n}</td>
             ))}
-            <td className="text-right py-2 px-1 xl:px-2 tabular-nums text-muted-foreground hidden sm:table-cell">
+            <td className="text-right py-0.5 px-1 xl:px-2 tabular-nums text-muted-foreground hidden sm:table-cell">
               {team.goalDifference > 0 ? `+${team.goalDifference}` : team.goalDifference}
             </td>
-            <td className="text-right py-2 px-1 xl:px-2 tabular-nums font-semibold text-foreground whitespace-nowrap">{team.points}{noted("points") && <NoteSign />}</td>
-            <td className={`text-center py-2 px-1 xl:px-2 hidden sm:table-cell`}>
+            <td className="text-right py-0.5 px-1 xl:px-2 tabular-nums font-semibold text-foreground whitespace-nowrap">{team.points}{noted("points") && <NoteSign />}</td>
+            <td className={`text-center py-0.5 px-1 xl:px-2 hidden sm:table-cell`}>
               <FormIndicator form={team.recentForm} />
             </td>
-            <ChanceCell chance={team.titleChance} kind="title" confirmed={team.confirmed} move={change?.title} since={changes?.since} />
-            <ChanceCell chance={team.relegationChance} kind="relegation" confirmed={team.confirmed} move={change?.relegation} since={changes?.since} noted={noted("relegation")} />
+            <ChanceCell chance={team.titleChance} column={titles} kind="title" confirmed={team.confirmed} move={change?.title} since={changes?.since} />
+            <ChanceCell chance={team.relegationChance} column={relegations} kind="relegation" confirmed={team.confirmed} move={change?.relegation} since={changes?.since} noted={noted("relegation")} />
           </tr>
           );
         })}
@@ -278,7 +288,7 @@ export function TableKey({ league }: { league?: LeagueData }) {
       <p>
         Title and Relegated are chances taken from prices on Kalshi, a prediction market. It is one source, not an
         average yet. Prices include a small margin, so a column can add up to more than it should. An asterisk (*) marks a rough
-        figure: fewer than 1,000 contracts traded, or a wide gap between buyers and sellers. A {"<"} marks an upper limit: nobody is offering to buy, so the real chance may be much lower. A dash means there is no price reliable enough to show.
+        figure: fewer than 1,000 contracts traded, or a wide gap between buyers and sellers. A {"<"} marks an upper limit: nobody is offering to buy, so the real chance may be much lower. A dash means there is no price reliable enough to show. A blank means under 5%. Smaller chances show only for the few teams closest to it, or after a recent move.
         {" "}Moves in a chance are shown from 3 percentage points, or 10 when today's figure is rough. The earlier figure may have been rough too.
         {hasPlayoff && " In Germany and France, 16th place goes to a relegation play-off."}
       </p>

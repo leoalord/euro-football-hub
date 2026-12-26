@@ -84,7 +84,7 @@ A `vercel.json` is included. Note that Vercel uses serverless functions, so the 
 
 - **Standings, matches, form, zones:** ESPN public API (`site.api.espn.com`)
 - **Match odds:** DraftKings via ESPN (available for EPL, Bundesliga, Serie A, Ligue 1)
-- **Title and relegation chances:** Kalshi prediction markets, read automatically (`server/kalshi.ts`). An asterisk marks one from low trading, and a chance without a reliable price shows as a dash
+- **Title and relegation chances:** Kalshi prediction markets, read automatically (`server/kalshi.ts`). An asterisk marks one from low trading, and a chance without a reliable price shows as a dash. Chances under 5% are left blank unless they are among the four highest (`shared/chances.ts`)
 - **News:** ESPN + BBC Sport RSS feed
 - **Competition tracking:** ESPN scoreboard API scanned daily across domestic cups and European tournaments
 

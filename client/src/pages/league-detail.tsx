@@ -211,14 +211,14 @@ export default function LeagueDetail() {
     <div className="min-h-screen bg-background">
       <SiteHeader active="leagues" />
 
-      <main className="max-w-7xl mx-auto px-4 py-6 space-y-6">
+      <main className="max-w-7xl mx-auto px-4 pt-4 pb-6 space-y-3">
         <div>
-          <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4" data-testid="back-button">
+          <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-2" data-testid="back-button">
             <ArrowLeft className="w-4 h-4" /> All leagues
           </Link>
           <div className="flex items-center gap-3">
-            {data.logo && <img src={data.logo} alt="" className="w-10 h-10 object-contain" crossOrigin="anonymous" />}
-            <h1 className="font-display text-3xl font-semibold leading-none text-foreground">{data.name}</h1>
+            {data.logo && <img src={data.logo} alt="" className="w-7 h-7 object-contain" crossOrigin="anonymous" />}
+            <h1 className="font-display text-2xl font-semibold leading-none text-foreground">{data.name}</h1>
           </div>
         </div>
 
@@ -231,7 +231,7 @@ export default function LeagueDetail() {
             <TabsTrigger value="news" data-testid="tab-news">News</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="standings" className="mt-4">
+          <TabsContent value="standings" className="mt-2">
             {hasFacts(data) && (
               <section className="md:hidden mb-6">
                 <h2 className="text-[15px] font-semibold text-foreground mb-2.5">The races</h2>
