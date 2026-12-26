@@ -1,16 +1,15 @@
 import { useRef, useState, type ReactNode } from "react";
-import { formatDistanceToNow } from "date-fns";
+import { CompetitionTabsList, News } from "./competition-feed";
 import { Activity, CalendarDays, ChartNoAxesColumn, Newspaper, type LucideIcon } from "lucide-react";
-import type { Article, LeagueData, Match, SiteUpdates } from "@shared/schema";
-import { useAutoRefresh } from "@/hooks/use-auto-refresh";
+import type { LeagueData, Match, SiteUpdates } from "@shared/schema";
 import { useCachedQuery } from "@/hooks/use-cached-query";
-import { linkSite, track } from "@/lib/analytics";
+import { track } from "@/lib/analytics";
 import { hasFacts, LeagueFacts } from "./league-facts";
 import { ReadTimes } from "./league-table";
 import { isPlaying, PENDING } from "@shared/fixture-status";
 import { MatchList } from "./match-list";
 import { hasUpdate, UpdateBody } from "./site-update";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
+import { Tabs, TabsContent } from "./ui/tabs";
 
 function Block({ title, icon: Icon = Activity, className = "", children }: {
   title: string; icon?: LucideIcon; className?: string; children: ReactNode;
@@ -25,42 +24,11 @@ function Block({ title, icon: Icon = Activity, className = "", children }: {
   );
 }
 
-function News({ articles, league, images = false }: { articles: Article[]; league: string; images?: boolean }) {
-  return (
-    <ul className="space-y-3">
-      {articles.map(article => (
-        <li key={article.id}>
-          <a
-            href={article.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex gap-3 group"
-            onClick={() => track("news-click", { league, site: linkSite(article.url) })}
-            data-testid={`news-${article.id}`}
-          >
-            {images && article.imageUrl && (
-              <img src={article.imageUrl} alt="" className="w-20 h-14 object-cover rounded shrink-0" loading="lazy" />
-            )}
-            <div>
-              <p className="text-sm leading-snug text-foreground group-hover:text-primary group-hover:underline">{article.headline}</p>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {article.source}, {formatDistanceToNow(new Date(article.published), { addSuffix: true })}
-              </p>
-            </div>
-          </a>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 // The dashboard filters repeated stories and caps each league at six. Request the full
 // feed only while this league's News tab is open, keeping its highlights as a fallback.
 function LeagueNews({ league }: { league: LeagueData }) {
-  const { refetchInterval } = useAutoRefresh();
   const { data, isFetching, error } = useCachedQuery<LeagueData>({
     queryKey: ["/api/league", league.slug],
-    refetchInterval,
     staleTime: 60_000,
   });
   const articles = data?.news ?? league.news;
@@ -157,12 +125,7 @@ export function LeaguePanel({ league, updates }: { league: LeagueData; updates?:
   return (
     <Tabs defaultValue="overview" className="match-panel" data-testid={`panel-${league.slug}`}
       onValueChange={() => track("panel-open", { league: league.name })}>
-      <TabsList aria-label={`${league.name} news and matches`} className="league-tabs">
-        <TabsTrigger value="overview">Overview</TabsTrigger>
-        <TabsTrigger value="results">Results</TabsTrigger>
-        <TabsTrigger value="fixtures">{live && <span className="live-dot" aria-label="Live matches" />}Fixtures</TabsTrigger>
-        <TabsTrigger value="news">News</TabsTrigger>
-      </TabsList>
+      <CompetitionTabsList name={league.name} live={live} />
       {["overview", "results", "fixtures", "news"].map(view => (
         <TabsContent key={view} value={view} className="league-feed" data-view={view}
           onScroll={() => {

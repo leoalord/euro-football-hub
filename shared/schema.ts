@@ -440,3 +440,11 @@ export interface SiteUpdates {
   updates: Record<string, SiteUpdate>;
   next: Record<string, string>; // when the next one is due
 }
+
+export type CompetitionChanges = Record<string, { fixtures?: number; news?: number; update?: number }>;
+
+export interface CupSchedule {
+  results: DomesticCupMatch[];
+  fixtures: DomesticCupMatch[];
+  readAt: string;
+}

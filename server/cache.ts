@@ -48,6 +48,8 @@ export interface CachedOptions<T> {
   waitForRefresh?: boolean;
   /** If provided and returns false, the result is not stored (stale kept). */
   shouldCache?: (data: T) => boolean;
+  /** Called only for a successful read that did not lose a race with a newer request. */
+  onStore?: (data: T) => void;
 }
 
 export async function cached<T>(
@@ -78,7 +80,10 @@ export async function cached<T>(
         const data = await fetcher();
         const ok = !options.shouldCache || options.shouldCache(data);
         if (ok) {
-          if (inflight.get(key) === promise) store.set(key, { data, timestamp: Date.now() });
+          if (inflight.get(key) === promise) {
+            store.set(key, { data, timestamp: Date.now() });
+            options.onStore?.(data);
+          }
           return data;
         }
         return usableStale() ? entry!.data : data;

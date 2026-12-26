@@ -1,3 +1,5 @@
+import { cupStory } from "./cup-feed";
+import { observeFixtures } from "./competition-refresh";
 import { recentFormByTeam } from "./recent-form";
 import { byKickoff, isPlaying } from "@shared/fixture-status";
 import { planFixtureRefresh } from "./fixture-refresh";
@@ -119,7 +121,7 @@ export async function fetchStandings(slug: LeagueSlug): Promise<StandingEntry[]>
       console.error(`Error fetching standings for ${slug}:`, error);
       return [];
     }
-  }, { shouldCache: (standings) => standings.length > 0 });
+  }, { waitForRefresh: true, shouldCache: (standings) => standings.length > 0 });
 }
 
 export function parseScoreboardEvents(events: any[], rankMap: Map<string, number>): Match[] {
@@ -232,7 +234,13 @@ async function fetchLeagueMatches(slug: LeagueSlug): Promise<LeagueMatches> {
       .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     const live = matches.filter(isPlaying);
     return { recent, live, upcoming, readAt: new Date().toISOString() };
-  }, { waitForRefresh: true });
+  }, {
+    waitForRefresh: true,
+    onStore: ({ live, recent, upcoming }) => observeFixtures(slug, [...live, ...recent, ...upcoming].map(m => ({
+      id: m.id, date: m.date, timeTbc: m.timeTbc, status: m.status,
+      scores: [m.homeTeam.id, m.homeTeam.score, m.awayTeam.id, m.awayTeam.score],
+    }))),
+  });
   // A superseded request must not replace a newer schedule.
   if (peekCache(key)?.data === data) {
     planFixtureRefresh(slug, [...data.live, ...data.upcoming, ...data.recent],
@@ -339,11 +347,11 @@ export function computeInsights(table: StandingEntry[], slug: LeagueSlug, now = 
 const tagged = (article: any, type: string, field: string): string[] =>
   (article.categories || []).filter((c: any) => c.type === type && c[field]).map((c: any) => String(c[field]));
 
-export async function fetchNews(slug: LeagueSlug): Promise<Article[]> {
+export async function fetchNews(slug: string): Promise<Article[]> {
   return cached(`news:${slug}`, 15 * 60 * 1000, async () => {
     try {
       const data = await fetchEspnJSON(`/site/v2/sports/soccer/${slug}/news?limit=40`);
-      return (data?.articles || []).map((a: any) => ({
+      return (data?.articles || []).filter((a: any) => !COMPETITIONS[slug] || cupStory(slug, a)).map((a: any) => ({
         id: String(a.id || ""),
         headline: a.headline || "",
         description: a.description || "",
@@ -359,7 +367,7 @@ export async function fetchNews(slug: LeagueSlug): Promise<Article[]> {
       console.error(`Error fetching news for ${slug}:`, error);
       return [];
     }
-  }, { staleMs: 2 * 60 * 60 * 1000, shouldCache: (articles) => articles.length > 0 });
+  }, { waitForRefresh: true, staleMs: 2 * 60 * 60 * 1000, shouldCache: (articles) => articles.length > 0 });
 }
 
 export async function fetchBBCNews(): Promise<Article[]> {
@@ -417,7 +425,7 @@ async function fetchAllActiveCompetitions(): Promise<Map<string, CompEntry[]>> {
     if (!config) return;
     try {
       const [{ events }, ranks] = await Promise.all([
-        fetchSeasonEvents(compSlug),
+        peekCache<Awaited<ReturnType<typeof fetchSeasonEvents>>>(`events:${compSlug}`)?.data ?? fetchSeasonEvents(compSlug),
         EURO_COMPS.includes(compSlug) ? fetchLeaguePhaseRanks(compSlug) : undefined,
       ]);
       for (const [teamId, { alive, stage }] of cupStatuses(events, ranks)) {
@@ -447,13 +455,12 @@ export function readTimeOf(standings: StandingEntry[], slug: LeagueSlug): number
 
 async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
   const config = LEAGUES[slug];
-  const [{ standingsRaw, tableReadAt }, matches, news, activeComps, kalshiOdds] = await Promise.all([
+  const [{ standingsRaw, tableReadAt }, matches, activeComps, kalshiOdds] = await Promise.all([
     fetchStandings(slug).then(rows => ({ standingsRaw: rows, tableReadAt: readTimeOf(rows, slug) })),
     fetchLeagueMatches(slug).catch((error): LeagueMatches => {
       console.error(`[ESPN] ${slug} matches unavailable:`, error);
       return { recent: [], live: [], upcoming: [] };
     }),
-    fetchNews(slug),
     fetchAllActiveCompetitions(),
     fetchLeagueOdds(slug).catch((error) => {
       console.error(`[Kalshi] ${slug} odds unavailable:`, error);
@@ -476,9 +483,12 @@ async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
 
   attachChances(standings, kalshiOdds);
 
-  const [history, priced] = await Promise.all([
+  // Wait for the scoreboard comparison before deciding whether to refresh the news.
+  const previous = peekCache<Article[]>(`news:${slug}`);
+  const [history, priced, news] = await Promise.all([
     recentHistory(slug),
     withClosingOdds(slug, latestRound(matches.recent, standings.length)),
+    previous && !previous.invalidated ? previous.data : fetchNews(slug),
   ]);
   const oddsById = new Map(priced.map(m => [m.id, m]));
   const recentMatches = matches.recent.map(m => oddsById.get(m.id) ?? m);

@@ -1,4 +1,3 @@
-import { scheduleFixtureChecks } from "@shared/fixture-refresh";
 import { leagueFixtures } from "@shared/fixture-status";
 import { useFixtureClock } from "@/hooks/use-fixture-clock";
 import { CompetitionBanner } from "@/components/competition-banner";
@@ -15,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { TableNotes } from "@/components/league-facts";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { track } from "@/lib/analytics";
-import { useAutoRefresh } from "@/hooks/use-auto-refresh";
+import { useCompetitionRefresh } from "@/hooks/use-auto-refresh";
 import { formatDistanceToNow } from "date-fns";
 
 const BADGES = [
@@ -140,18 +139,12 @@ export default function Dashboard() {
 }
 
 function LeagueDashboard({ slug }: { slug?: string }) {
-  const { refetchInterval } = useAutoRefresh();
-  const { data, error, refetch } = useCachedQuery<DashboardData>({
+  const { data, error } = useCachedQuery<DashboardData>({
     queryKey: ["/api/dashboard"],
-    refetchInterval,
     staleTime: 60_000,
-    refetchOnWindowFocus: true,
   });
 
-  useEffect(() => {
-    if (!data) return;
-    return scheduleFixtureChecks(data.leagues.flatMap(l => [...l.nextMatches, ...l.upcomingMatches, ...l.recentMatches]), () => void refetch());
-  }, [data, refetch]);
+  useCompetitionRefresh(data?.leagues);
 
   const updates = useSiteUpdates();
   const now = useFixtureClock();

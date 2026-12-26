@@ -1,6 +1,7 @@
 /** Runs written updates after sets of games, and serves the saved ones. */
 import { desc, gte, sql } from "drizzle-orm";
 import { EURO_CUP_CONFIG, LEAGUES, leagueSlugs, type LeagueSlug, type SiteUpdate, type SiteUpdates, type UpdateItem } from "@shared/schema";
+import { updatePublished } from "./competition-refresh";
 import { cached, forget } from "./cache";
 import { siteUpdates } from "./db-schema";
 import { fetchLeagueData } from "./espn";
@@ -44,19 +45,21 @@ const savedUpdates = () => cached("updates", 60 * 60 * 1000, () =>
     .where(gte(siteUpdates.claimedAt, new Date(Date.now() - 10 * DAY)))
     .orderBy(desc(siteUpdates.lastKickoff)));
 
-export async function fetchUpdates(now = Date.now()): Promise<SiteUpdates> {
+export async function fetchUpdates(now = Date.now(), only?: string): Promise<SiteUpdates> {
   const rows = historyEnabled() ? await savedUpdates() : [];
   const updates: Record<string, SiteUpdate> = {};
   for (const r of rows) {
+    if (only && r.scope !== only) continue;
     if (updates[r.scope] || !r.headline || !r.items || !r.publishedAt) continue;
     updates[r.scope] = { headline: r.headline, items: r.items, publishedAt: r.publishedAt.toISOString(), games: r.gameIds.length };
   }
   const next: Record<string, string> = {};
   if (schedulerEnabled()) {
-    const plans = await Promise.allSettled(updateScopes.map(s => fetchPlan(s)));
+    const scopes = only ? [only] : updateScopes;
+    const plans = await Promise.allSettled(scopes.map(s => fetchPlan(s)));
     plans.forEach((p, i) => {
       const set = p.status === "fulfilled" ? p.value.find(s => s.dueAt > now) : undefined;
-      if (set) next[updateScopes[i]] = new Date(set.dueAt).toISOString();
+      if (set) next[scopes[i]] = new Date(set.dueAt).toISOString();
     });
   }
   return { updates, next };
@@ -138,14 +141,16 @@ async function claim(set: Pick<GameSet, "id" | "scope" | "lastKickoff">, gameIds
 
 async function publish(set: { id: string; scope: string }, games: any[]): Promise<void> {
   const result = await writeUpdate(await buildFacts(set, games));
+  const publishedAt = new Date();
   await getDb().update(siteUpdates).set({
-    publishedAt: new Date(),
+    publishedAt,
     headline: result.headline,
     items: result.items,
     model: UPDATE_MODEL,
     ...result.usage,
   }).where(sql`${siteUpdates.id} = ${set.id}`);
   forget("updates");
+  updatePublished(set.scope, publishedAt.getTime());
   console.log(`[updates] ${set.id}: ${games.length} games, ${result.items.length} lines, ${result.dropped.length} dropped, ` +
     `${result.usage.searches} searches, ${result.usage.inputTokens} in / ${result.usage.outputTokens} out`);
   for (const reason of result.dropped) console.log(`[updates]   dropped: ${reason}`);

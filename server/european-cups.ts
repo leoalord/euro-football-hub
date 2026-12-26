@@ -2,7 +2,7 @@ import { recentFormByTeam } from "./recent-form";
 import { planFixtureRefresh } from "./fixture-refresh";
 import { EURO_CUP_CONFIG, type Chance, type EuropeanCupData, type CupTeam, type CupMatch, type CupTie, type CupRound, type CupFavorite, type CupGroupTable, type CupLeaguePhase, type CupStandingRow } from "@shared/schema";
 import { fetchKalshiMarkets, isEliminatedMarket, isSettled, marketChance, marketProbability } from "./kalshi-client";
-import { cached, getCacheTTL } from "./cache";
+import { cached, getCacheTTL, peekCache } from "./cache";
 import { cupFixture, currentSeasonEvents, fetchSeasonEvents, isPlaceholder, legNumber, matchState, progressedTeamId } from "./cup-events";
 import { fetchEspnJSON } from "./espn-json";
 import { extractOdds } from "./match-odds";
@@ -240,7 +240,7 @@ async function fetchRawTables(espnSlug: string): Promise<any[]> {
 
 /** League-phase positions by team id, for working out who is still in. */
 export async function fetchLeaguePhaseRanks(espnSlug: string): Promise<Map<string, number>> {
-  const tables = await fetchRawTables(espnSlug);
+  const tables = peekCache<any[]>(`cup-table:${espnSlug}`)?.data ?? await fetchRawTables(espnSlug);
   const rows = tables.flatMap(t => parseStandingEntries(t.entries, false));
   return new Map(rows.map(r => [r.team.id, r.rank]));
 }

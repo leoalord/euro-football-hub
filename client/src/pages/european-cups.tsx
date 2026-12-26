@@ -1,4 +1,4 @@
-import { scheduleFixtureChecks } from "@shared/fixture-refresh";
+import { CupTabs } from "@/components/cup-tabs";
 import { cupFixtures, domesticFixtures, isPlaying, PENDING } from "@shared/fixture-status";
 import { useFixtureClock } from "@/hooks/use-fixture-clock";
 import { TeamCrest } from "@/components/team-crest";
@@ -14,9 +14,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { track } from "@/lib/analytics";
 import { ChanceLabel, FormIndicator } from "@/components/league-table";
-import { useAutoRefresh } from "@/hooks/use-auto-refresh";
+import { useCompetitionRefresh } from "@/hooks/use-auto-refresh";
 import { formatDistanceToNow, format, isToday, isTomorrow } from "date-fns";
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 
 function oddsClass(pct: number) {
   if (pct >= 60) return "bg-green-600/10 dark:bg-green-600/20 text-green-800 dark:text-green-300 border-green-500/30";
@@ -406,90 +406,91 @@ function CompetitionOverview({ cup, headline }: { cup: EuropeanCupData; headline
       <Link href={`/cup/${encodeURIComponent(cup.slug)}`} className="block">
         <CompetitionBanner competition={cup} />
       </Link>
+      <CupTabs cup={cup}>
+        {headline && (
+          <Link href={`/cup/${encodeURIComponent(cup.slug)}`} className="block px-4 py-3 border-b border-border hover:bg-accent/50">
+            <p className="text-[15px] font-semibold leading-snug text-foreground">{headline}</p>
+            <p className="text-[13px] text-muted-foreground mt-0.5">Read the latest update</p>
+          </Link>
+        )}
 
-      {headline && (
-        <Link href={`/cup/${encodeURIComponent(cup.slug)}`} className="block px-4 py-3 border-b border-border hover:bg-accent/50">
-          <p className="text-[15px] font-semibold leading-snug text-foreground">{headline}</p>
-          <p className="text-[13px] text-muted-foreground mt-0.5">Read the latest update</p>
-        </Link>
-      )}
+        {showLeague && phase && (
+          <div className="px-4 py-3 border-b border-border">
+            <LeagueTablePreview phase={phase} limit={8} />
+            {phase.upcomingMatches.length > 0 && (
+              <div className="mt-3">
+                <div className="flex items-center gap-2 mb-2">
+                  <Clock className="w-3.5 h-3.5 competition-ink" />
+                  <span className="text-[13px] font-medium text-muted-foreground">Upcoming</span>
+                </div>
+                <div className="space-y-1.5">
+                  {phase.upcomingMatches.slice(0, 4).map(match => (
+                    <LeaguePhaseMatchRow key={match.id} match={match} />
+                  ))}
+                </div>
+              </div>
+            )}
+            {phase.upcomingMatches.length === 0 && phase.recentMatches.length > 0 && (
+              <div className="mt-3">
+                <div className="flex items-center gap-2 mb-2">
+                  <Check className="w-3.5 h-3.5 text-muted-foreground" />
+                  <span className="text-[13px] font-medium text-muted-foreground">Recent</span>
+                </div>
+                <div className="space-y-1.5">
+                  {phase.recentMatches.slice(0, 4).map(match => (
+                    <LeaguePhaseMatchRow key={match.id} match={match} />
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
-      {showLeague && phase && (
-        <div className="px-4 py-3 border-b border-border">
-          <LeagueTablePreview phase={phase} limit={8} />
-          {phase.upcomingMatches.length > 0 && (
-            <div className="mt-3">
-              <div className="flex items-center gap-2 mb-2">
-                <Clock className="w-3.5 h-3.5 competition-ink" />
-                <span className="text-[13px] font-medium text-muted-foreground">Upcoming</span>
-              </div>
-              <div className="space-y-1.5">
-                {phase.upcomingMatches.slice(0, 4).map(match => (
-                  <LeaguePhaseMatchRow key={match.id} match={match} />
-                ))}
-              </div>
+        {/* Current knockout matchups */}
+        {!showLeague && currentRound && (
+          <div className="px-4 py-3 border-b border-border">
+            <div className="flex items-center gap-2 mb-2">
+              <Swords className="w-3.5 h-3.5 competition-ink" />
+              <span className="text-[13px] font-medium text-muted-foreground">{currentRound.name}</span>
+              <span className="text-xs text-muted-foreground ml-auto">
+                {completedTies.length}/{currentRound.ties.length} decided
+              </span>
             </div>
-          )}
-          {phase.upcomingMatches.length === 0 && phase.recentMatches.length > 0 && (
-            <div className="mt-3">
-              <div className="flex items-center gap-2 mb-2">
-                <Check className="w-3.5 h-3.5 text-muted-foreground" />
-                <span className="text-[13px] font-medium text-muted-foreground">Recent</span>
-              </div>
-              <div className="space-y-1.5">
-                {phase.recentMatches.slice(0, 4).map(match => (
-                  <LeaguePhaseMatchRow key={match.id} match={match} />
-                ))}
-              </div>
+            <div className="space-y-1.5">
+              {/* Show active ties first */}
+              {activeTies.map((tie, i) => (
+                <TieRow key={`active-${i}`} tie={tie} />
+              ))}
+              {completedTies.map((tie, i) => (
+                <TieRow key={`done-${i}`} tie={tie} />
+              ))}
             </div>
-          )}
-        </div>
-      )}
+          </div>
+        )}
 
-      {/* Current knockout matchups */}
-      {!showLeague && currentRound && (
-        <div className="px-4 py-3 border-b border-border">
-          <div className="flex items-center gap-2 mb-2">
-            <Swords className="w-3.5 h-3.5 competition-ink" />
-            <span className="text-[13px] font-medium text-muted-foreground">{currentRound.name}</span>
-            <span className="text-xs text-muted-foreground ml-auto">
-              {completedTies.length}/{currentRound.ties.length} decided
-            </span>
+        {/* Top favorites */}
+        {topFavs.length > 0 && (
+          <div className="px-4 py-3">
+            <div className="flex items-center gap-2 mb-2">
+              <Crown className="w-3.5 h-3.5 competition-ink" />
+              <span className="text-[13px] font-medium text-muted-foreground">Favorites</span>
+              <span className="text-xs text-muted-foreground ml-auto">{kalshiNote(topFavs)}</span>
+            </div>
+            <div className="space-y-1">
+              {topFavs.map((fav, i) => (
+                <div key={fav.team.id} className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground tabular-nums w-3">{i + 1}</span>
+                  {fav.team.logo && (
+                    <TeamCrest src={fav.team.logo} className="w-3.5 h-3.5 object-contain" />
+                  )}
+                  <span className="text-xs text-foreground/80 flex-1 truncate">{fav.team.name}</span>
+                  <span className="text-xs font-semibold tabular-nums competition-ink"><ChanceLabel chance={fav.chance!} /></span>
+                </div>
+              ))}
+            </div>
           </div>
-          <div className="space-y-1.5">
-            {/* Show active ties first */}
-            {activeTies.map((tie, i) => (
-              <TieRow key={`active-${i}`} tie={tie} />
-            ))}
-            {completedTies.map((tie, i) => (
-              <TieRow key={`done-${i}`} tie={tie} />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Top favorites */}
-      {topFavs.length > 0 && (
-        <div className="px-4 py-3">
-          <div className="flex items-center gap-2 mb-2">
-            <Crown className="w-3.5 h-3.5 competition-ink" />
-            <span className="text-[13px] font-medium text-muted-foreground">Favorites</span>
-            <span className="text-xs text-muted-foreground ml-auto">{kalshiNote(topFavs)}</span>
-          </div>
-          <div className="space-y-1">
-            {topFavs.map((fav, i) => (
-              <div key={fav.team.id} className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground tabular-nums w-3">{i + 1}</span>
-                {fav.team.logo && (
-                  <TeamCrest src={fav.team.logo} className="w-3.5 h-3.5 object-contain" />
-                )}
-                <span className="text-xs text-foreground/80 flex-1 truncate">{fav.team.name}</span>
-                <span className="text-xs font-semibold tabular-nums competition-ink"><ChanceLabel chance={fav.chance!} /></span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+        )}
+      </CupTabs>
     </Card>
   );
 }
@@ -946,7 +947,6 @@ function DomesticCupDetail({ cup }: { cup: DomesticCupData }) {
 
   return (
     <div>
-      <CompetitionBanner competition={cup} detail />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left: Matches */}
@@ -1158,69 +1158,72 @@ function CupCardSkeleton() {
 function DomesticCupCard({ cup }: { cup: DomesticCupData }) {
   return (
     <Card data-competition={cup.slug} className="cup-card h-full overflow-hidden" data-testid={`cup-card-${cup.slug}`}>
-      <CompetitionBanner competition={cup} />
+      <Link href={`/cup/${encodeURIComponent(cup.slug)}`} className="block">
+        <CompetitionBanner competition={cup} />
+      </Link>
+      <CupTabs cup={cup}>
+        {/* Upcoming matches */}
+        {cup.upcomingMatches.length > 0 && (
+          <div className="px-4 py-3 border-b border-border">
+            <div className="flex items-center gap-2 mb-2">
+              <Clock className="w-3.5 h-3.5 competition-ink" />
+              <span className="text-[13px] font-medium text-muted-foreground">Upcoming</span>
+            </div>
+            <div className="space-y-1.5">
+              {cup.upcomingMatches.map(match => (
+                <DomesticMatchRow key={match.id} match={match} />
+              ))}
+            </div>
+          </div>
+        )}
 
-      {/* Upcoming matches */}
-      {cup.upcomingMatches.length > 0 && (
-        <div className="px-4 py-3 border-b border-border">
-          <div className="flex items-center gap-2 mb-2">
-            <Clock className="w-3.5 h-3.5 competition-ink" />
-            <span className="text-[13px] font-medium text-muted-foreground">Upcoming</span>
+        {/* Recent results */}
+        {cup.recentResults.length > 0 && (
+          <div className={`px-4 py-3 ${cup.favorites && cup.favorites.length > 0 ? 'border-b border-border' : ''}`}>
+            <div className="flex items-center gap-2 mb-2">
+              <Check className="w-3.5 h-3.5 text-muted-foreground" />
+              <span className="text-[13px] font-medium text-muted-foreground">Recent Results</span>
+            </div>
+            <div className="space-y-1.5">
+              {cup.recentResults.slice(0, 4).map(match => (
+                <DomesticMatchRow key={match.id} match={match} />
+              ))}
+              {cup.recentResults.length > 4 && (
+                <p className="text-xs text-muted-foreground text-center">+ {cup.recentResults.length - 4} more</p>
+              )}
+            </div>
           </div>
-          <div className="space-y-1.5">
-            {cup.upcomingMatches.map(match => (
-              <DomesticMatchRow key={match.id} match={match} />
-            ))}
-          </div>
-        </div>
-      )}
+        )}
 
-      {/* Recent results */}
-      {cup.recentResults.length > 0 && (
-        <div className={`px-4 py-3 ${cup.favorites && cup.favorites.length > 0 ? 'border-b border-border' : ''}`}>
-          <div className="flex items-center gap-2 mb-2">
-            <Check className="w-3.5 h-3.5 text-muted-foreground" />
-            <span className="text-[13px] font-medium text-muted-foreground">Recent Results</span>
+        {/* Tournament winner odds */}
+        {cup.favorites && cup.favorites.length > 0 && (
+          <div className="px-4 py-3">
+            <div className="flex items-center gap-2 mb-2">
+              <Crown className="w-3.5 h-3.5 competition-ink" />
+              <span className="text-[13px] font-medium text-muted-foreground">Win {cup.shortName}</span>
+              <span className="text-xs text-muted-foreground ml-auto">{kalshiNote(cup.favorites.filter(f => !f.isEliminated && f.chance).slice(0, 5))}</span>
+            </div>
+            <div className="space-y-1">
+              {cup.favorites.filter(f => !f.isEliminated && f.chance).slice(0, 5).map((fav, i) => (
+                <div key={fav.teamName} className="flex items-center gap-2">
+                  <span className="text-xs text-muted-foreground tabular-nums w-3">{i + 1}</span>
+                  {fav.teamLogo && (
+                    <TeamCrest src={fav.teamLogo} className="w-3.5 h-3.5 object-contain" />
+                  )}
+                  <span className="text-xs text-foreground/80 flex-1 truncate">{fav.teamName}</span>
+                  <span className="text-xs font-semibold tabular-nums competition-ink"><ChanceLabel chance={fav.chance!} /></span>
+                </div>
+              ))}
+            </div>
           </div>
-          <div className="space-y-1.5">
-            {cup.recentResults.slice(0, 4).map(match => (
-              <DomesticMatchRow key={match.id} match={match} />
-            ))}
-            {cup.recentResults.length > 4 && (
-              <p className="text-xs text-muted-foreground text-center">+ {cup.recentResults.length - 4} more</p>
-            )}
-          </div>
-        </div>
-      )}
+        )}
 
-      {/* Tournament winner odds */}
-      {cup.favorites && cup.favorites.length > 0 && (
-        <div className="px-4 py-3">
-          <div className="flex items-center gap-2 mb-2">
-            <Crown className="w-3.5 h-3.5 competition-ink" />
-            <span className="text-[13px] font-medium text-muted-foreground">Win {cup.shortName}</span>
-            <span className="text-xs text-muted-foreground ml-auto">{kalshiNote(cup.favorites.filter(f => !f.isEliminated && f.chance).slice(0, 5))}</span>
+        {!cup.recentResults.length && !cup.upcomingMatches.length && !cup.favorites?.length && (
+          <div className="px-4 py-6 text-center">
+            <p className="text-[13px] text-muted-foreground">No current matches</p>
           </div>
-          <div className="space-y-1">
-            {cup.favorites.filter(f => !f.isEliminated && f.chance).slice(0, 5).map((fav, i) => (
-              <div key={fav.teamName} className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground tabular-nums w-3">{i + 1}</span>
-                {fav.teamLogo && (
-                  <TeamCrest src={fav.teamLogo} className="w-3.5 h-3.5 object-contain" />
-                )}
-                <span className="text-xs text-foreground/80 flex-1 truncate">{fav.teamName}</span>
-                <span className="text-xs font-semibold tabular-nums competition-ink"><ChanceLabel chance={fav.chance!} /></span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {!cup.recentResults.length && !cup.upcomingMatches.length && !cup.favorites?.length && (
-        <div className="px-4 py-6 text-center">
-          <p className="text-[13px] text-muted-foreground">No current matches</p>
-        </div>
-      )}
+        )}
+      </CupTabs>
     </Card>
   );
 }
@@ -1296,38 +1299,22 @@ function DomesticMatchRow({ match }: { match: DomesticCupMatch }) {
 
 // ---- Main Page ----
 export default function EuropeanCups() {
-  const { refetchInterval } = useAutoRefresh();
   const [, navigate] = useLocation();
   const [routeMatch, routeParams] = useRoute("/cup/:slug");
   const selectedCup = routeMatch ? decodeURIComponent(routeParams!.slug) : null;
 
-  const { data: cupData, error, refetch: refetchEurope } = useCachedQuery<EuropeanCupData[]>({
+  const { data: cupData, error } = useCachedQuery<EuropeanCupData[]>({
     queryKey: ["/api/european-cups"],
-    refetchInterval,
     staleTime: 60_000,
-    refetchOnWindowFocus: true,
   });
 
-  const { data: domesticData, refetch: refetchDomestic } = useCachedQuery<DomesticCupData[]>({
+  const { data: domesticData } = useCachedQuery<DomesticCupData[]>({
     queryKey: ["/api/domestic-cups"],
-    refetchInterval,
     staleTime: 60_000,
-    refetchOnWindowFocus: true,
   });
 
-  useEffect(() => {
-    if (!cupData) return;
-    const matches = cupData.flatMap(cup => [
-      ...(cup.leaguePhase?.upcomingMatches ?? []),
-      ...(cup.leaguePhase?.recentMatches ?? []),
-      ...cup.rounds.flatMap(round => round.ties.flatMap(tie => tie.matches)),
-    ]);
-    return scheduleFixtureChecks(matches, () => void refetchEurope());
-  }, [cupData, refetchEurope]);
-  useEffect(() => {
-    if (!domesticData) return;
-    return scheduleFixtureChecks(domesticData.flatMap(cup => [...cup.upcomingMatches, ...cup.recentResults]), () => void refetchDomestic());
-  }, [domesticData, refetchDomestic]);
+  const competitions = useMemo(() => [...(cupData ?? []), ...(domesticData ?? [])], [cupData, domesticData]);
+  useCompetitionRefresh(competitions, selectedCup);
 
   const now = useFixtureClock();
   const cups = cupData?.map(cup => cupFixtures(cup, now));
@@ -1365,13 +1352,15 @@ export default function EuropeanCups() {
               Back to all competitions
             </button>
             <CompetitionBanner competition={activeCup} detail />
-            {hasUpdate(updates, activeCup.slug) && (
-              <section className="max-w-5xl mx-auto mb-6">
-                <h3 className="text-[15px] font-semibold text-foreground mb-2.5">Latest update</h3>
-                <UpdateBody data={updates} scope={activeCup.slug} />
-              </section>
-            )}
-            <CompetitionDetail cup={activeCup} />
+            <CupTabs key={activeCup.slug} cup={activeCup} detail>
+              {hasUpdate(updates, activeCup.slug) && (
+                <section className="max-w-5xl mx-auto mb-6">
+                  <h3 className="text-[15px] font-semibold text-foreground mb-2.5">Latest update</h3>
+                  <UpdateBody data={updates} scope={activeCup.slug} />
+                </section>
+              )}
+              <CompetitionDetail cup={activeCup} />
+            </CupTabs>
           </div>
         ) : activeDomesticCup ? (
           <div>
@@ -1383,7 +1372,10 @@ export default function EuropeanCups() {
               <ArrowLeft className="w-3.5 h-3.5" />
               Back to all competitions
             </button>
-            <DomesticCupDetail cup={activeDomesticCup} />
+            <CompetitionBanner competition={activeDomesticCup} detail />
+            <CupTabs key={activeDomesticCup.slug} cup={activeDomesticCup} detail>
+              <DomesticCupDetail cup={activeDomesticCup} />
+            </CupTabs>
           </div>
         ) : (
           <div className="space-y-8">
@@ -1414,11 +1406,7 @@ export default function EuropeanCups() {
                 {!domesticCups
                   ? [...Array(6)].map((_, i) => <CupCardSkeleton key={i} />)
                   : domesticCups.map(cup => (
-                      <Link key={cup.slug} href={`/cup/${encodeURIComponent(cup.slug)}`}>
-                        <div className="cursor-pointer h-full">
-                          <DomesticCupCard cup={cup} />
-                        </div>
-                      </Link>
+                      <DomesticCupCard key={cup.slug} cup={cup} />
                     ))
                 }
               </div>

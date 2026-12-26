@@ -277,3 +277,18 @@
   .standings th { padding-block: 5px; }
   .standings td { line-height: 19px; }
 }
+
+.cup-card .cup-feed {
+  max-height: min(36rem, 66dvh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.cup-detail-tabs > .league-tabs,
+.cup-detail-tabs > .cup-feed {
+  border: 1px solid hsl(var(--card-border));
+  border-radius: 12px;
+  background: hsl(var(--card));
+}
+.cup-detail-tabs > .league-tabs { margin-bottom: 14px; }
+.cup-detail-tabs > .cup-feed { max-width: 46rem; margin-inline: auto; }

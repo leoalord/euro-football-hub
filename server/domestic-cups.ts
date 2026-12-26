@@ -23,7 +23,7 @@ export function parseEvent(event: any): (DomesticCupMatch & { state: MatchState 
     name: c.team?.shortDisplayName || c.team?.displayName || "",
     abbreviation: c.team?.abbreviation || "",
     logo: darkLogo(c.team?.logo),
-    score: hasScore ? parseInt(c.score || "0", 10) : null,
+    score: hasScore && c.score != null && c.score !== "" && Number.isFinite(Number(c.score)) ? Number(c.score) : null,
     winner: state === "finished" && c.winner === true,
     penaltyScore: c.shootoutScore ?? null,
   });

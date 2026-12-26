@@ -1,3 +1,4 @@
+import { observeFixtures } from "./competition-refresh";
 /** ESPN cup fixtures for this season, and what they say about who is still in. */
 import { cached, getCacheTTL, peekCache } from "./cache";
 import { fetchEspnJSON } from "./espn-json";
@@ -26,7 +27,14 @@ export async function fetchSeasonEvents(espnSlug: string) {
     }
     const events = Array.from(byId.values()).sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
     return { events, readAt: new Date().toISOString() };
-  }, { waitForRefresh: true });
+  }, {
+    waitForRefresh: true,
+    onStore: ({ events }) => observeFixtures(espnSlug, events.map(event => ({
+      id: event.id, ...cupFixture(event),
+      scores: (event.competitions?.[0]?.competitors ?? []).flatMap((c: any) =>
+        [c.team?.id, c.score, c.shootoutScore, c.advance]),
+    }))),
+  });
 }
 
 export function currentSeasonEvents(espnSlug: string, events: any[]): boolean {

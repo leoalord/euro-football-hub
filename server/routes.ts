@@ -1,10 +1,13 @@
+import { competitionChanges, needsFixtureCheck } from "./competition-refresh";
+import { cupSchedule, cupHeadlines } from "./cup-feed";
+import { fetchSeasonEvents } from "./cup-events";
 import type { Express, Response } from "express";
-import { createServer, type Server } from "http";
-import { LEAGUES, EURO_CUP_CONFIG, leagueSlugs, type LeagueSlug } from "@shared/schema";
-import { fetchAllLeagues, fetchLeagueData, fetchBBCNews } from "./espn";
+import type { Server } from "http";
+import { LEAGUES, COMPETITIONS, DOMESTIC_CUP_CONFIG, EURO_CUP_CONFIG, leagueSlugs, type LeagueSlug } from "@shared/schema";
+import { fetchAllLeagues, fetchLeagueData, fetchBBCNews, fetchNews } from "./espn";
 import { fetchAllEuropeanCups, fetchEuropeanCupData } from "./european-cups";
-import { fetchAllDomesticCups } from "./domestic-cups";
-import { fetchUpdates } from "./updates";
+import { fetchAllDomesticCups, fetchDomesticCupData } from "./domestic-cups";
+import { fetchUpdates, updateScopes } from "./updates";
 import { withoutRepeats } from "./news";
 import { fetchHistory, historyEnabled, recordSnapshots } from "./history";
 
@@ -18,6 +21,31 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+
+  app.get("/api/changes", (_req, res) => {
+    setApiCacheHeaders(res);
+    res.json(competitionChanges());
+  });
+
+  app.get("/api/updates/:slug", async (req, res) => {
+    const { slug } = req.params;
+    if (!updateScopes.includes(slug)) return res.sendStatus(404);
+    setApiCacheHeaders(res);
+    res.json(await fetchUpdates(Date.now(), slug));
+  });
+
+  app.get("/api/cups/:slug/:view", async (req, res) => {
+    const { slug, view } = req.params;
+    if (!Object.hasOwn(COMPETITIONS, slug)) return res.sendStatus(404);
+    setApiCacheHeaders(res);
+    if (view === "news") return res.json(cupHeadlines(await fetchNews(slug)));
+    if (view === "matches") {
+      const { events, readAt } = await fetchSeasonEvents(slug);
+      return res.json(cupSchedule(events, readAt));
+    }
+    if (view !== "overview") return res.sendStatus(404);
+    res.json(await (EURO_CUP_CONFIG[slug] ? fetchEuropeanCupData(slug) : fetchDomesticCupData(slug)));
+  });
 
   // Dashboard: all leagues overview
   app.get("/api/dashboard", async (_req, res) => {
@@ -147,18 +175,16 @@ export async function registerRoutes(
 }
 
 export async function warmCaches(): Promise<void> {
-  const started = Date.now();
-  console.log("[cache] warming...");
-  try {
-    const [leagues] = await Promise.all([
-      fetchAllLeagues(),
-      fetchAllEuropeanCups(),
-      fetchBBCNews(),
-    ]);
-    await recordSnapshots(leagues);
-    await fetchAllDomesticCups();
-    console.log(`[cache] warm complete in ${Date.now() - started}ms`);
-  } catch (error) {
-    console.error("[cache] warm failed:", error);
+  const due = (slug: string) => needsFixtureCheck(slug);
+  const european = Object.keys(EURO_CUP_CONFIG).filter(due);
+  const domestic = Object.keys(DOMESTIC_CUP_CONFIG).filter(due);
+  const leagues = await Promise.allSettled(leagueSlugs.filter(due).map(fetchLeagueData));
+  await recordSnapshots(leagues.flatMap(l => l.status === "fulfilled" ? [l.value] : []));
+  const cups = await Promise.allSettled([
+    ...european.map(fetchEuropeanCupData),
+    ...domestic.map(fetchDomesticCupData),
+  ]);
+  for (const result of [...leagues, ...cups]) {
+    if (result.status === "rejected") console.error("[cache] refresh failed", result.reason);
   }
 }
