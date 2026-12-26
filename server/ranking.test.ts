@@ -285,6 +285,18 @@ test("a lone catch-up game doesn't hide the weekend, and a new full round replac
   assert.deepEqual(latestRound([...weekend, wednesday, ...next], 20).map(m => m.date), next.map(m => m.date));
 });
 
+test("a new round's results lead from the first one, until it replaces the last round", () => {
+  const shock = game(1, 2, [0, 5], [90, 7, 3]);
+  const weekend = [shock, ...Array.from({ length: 9 }, (_, i) => game(i * 2 + 3, i * 2 + 4, [1, 0]))];
+  const saturday = [game(9, 11, [0, 0], [40, 30, 30], "2027-03-13T12:30Z"), game(1, 3, [2, 1], [30, 30, 40], "2027-03-13T15:00Z")];
+  const list = order([...weekend, ...saturday]);
+  assert.equal(list.length, 12);
+  assert.deepEqual(new Set(list.slice(0, 2).map(m => m.id)), new Set(saturday.map(m => m.id)));
+  assert.equal(list[2].id, shock.id);
+  assert.deepEqual(list.map(m => !!m.earlierRound), [false, false, ...Array(10).fill(true)]);
+  assert.ok(order(weekend).every(m => !m.earlierRound));
+});
+
 test("a midweek round is separate from the weekend before it", () => {
   const sunday = game(1, 2, [1, 0], undefined, "2027-03-07T20:00Z");
   const monday = game(5, 6, [1, 0], undefined, "2027-03-08T20:00Z");

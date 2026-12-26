@@ -132,17 +132,23 @@ function ChanceCell({ chance, kind, confirmed, move, since, noted = false }: {
   }
   const strong = !chance.upperBound && chance.pct >= 5;
   const color = strong ? (kind === "title" ? "text-yellow-300 font-semibold" : "text-red-300 font-semibold") : "text-muted-foreground";
-  const note = chance.upperBound
-    ? "Nobody is offering to buy at any price, so this is only an upper limit"
-    : chance.thin ? "Rough figure: few trades or a wide gap between buyers and sellers" : undefined;
+  const note = [
+    chance.upperBound && "Nobody is offering to buy at any price, so this is only an upper limit",
+    chance.thin && "Rough figure: few trades or a wide gap between buyers and sellers",
+  ].filter(Boolean).join(". ") || undefined;
   return (
     <td className={`${cell} ${color}`} title={note}>
-      {chance.label}{chance.thin && <span aria-label="rough figure">*</span>}{noted && <NoteSign />}
+      <ChanceLabel chance={chance} />{noted && <NoteSign />}
       {move && since && (
         <span className="block leading-none pb-0.5"><ChanceMark move={move} kind={kind} since={since} /></span>
       )}
     </td>
   );
+}
+
+/** The figure, with an asterisk when few trades stand behind it. */
+export function ChanceLabel({ chance }: { chance: Chance }) {
+  return <>{chance.label}{chance.thin && <span role="img" aria-label=", low trading">*</span>}</>;
 }
 
 function ChanceMark({ move, kind, since }: { move: ChanceMove; kind: "title" | "relegation"; since: string }) {
@@ -272,7 +278,7 @@ export function TableKey({ league }: { league?: LeagueData }) {
       <p>
         Title and Relegated are chances taken from prices on Kalshi, a prediction market. It is one source, not an
         average yet. Prices include a small margin, so a column can add up to more than it should. An asterisk (*) marks a rough
-        figure from a market with few trades. A {"<"} marks an upper limit: nobody is offering to buy, so the real chance may be much lower. A dash means there is no price reliable enough to show.
+        figure: fewer than 1,000 contracts traded, or a wide gap between buyers and sellers. A {"<"} marks an upper limit: nobody is offering to buy, so the real chance may be much lower. A dash means there is no price reliable enough to show.
         {" "}Moves in a chance are shown from 3 percentage points, or 10 when today's figure is rough. The earlier figure may have been rough too.
         {hasPlayoff && " In Germany and France, 16th place goes to a relegation play-off."}
       </p>

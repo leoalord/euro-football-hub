@@ -113,10 +113,12 @@ export function marketChance(m: any): Chance | null {
   const ask = num(m.yes_ask_dollars);
   if (ask <= 0 || ask < bid) return null;
 
+  const fewTrades = num(m.volume_fp ?? m.volume) < THIN_VOLUME;
+
   if (bid <= 0) {
     if (ask > MAX_UPPER_BOUND + 1e-9) return null;
     const ceiling = Math.max(1, Math.round(ask * 100));
-    return { pct: ask * 50, label: `<${ceiling}%`, upperBound: true };
+    return { pct: ask * 50, label: `<${ceiling}%`, upperBound: true, ...(fewTrades && { thin: true }) };
   }
 
   const spread = ask - bid;
@@ -124,7 +126,7 @@ export function marketChance(m: any): Chance | null {
   const price = last >= bid && last <= ask ? last : (bid + ask) / 2;
   const pct = Math.round(price * 10_000) / 100;
   const chance: Chance = { pct, label: formatChance(pct) };
-  if (spread >= THIN_SPREAD - 1e-9 || num(m.volume_fp ?? m.volume) < THIN_VOLUME) chance.thin = true;
+  if (spread >= THIN_SPREAD - 1e-9 || fewTrades) chance.thin = true;
   return chance;
 }
 

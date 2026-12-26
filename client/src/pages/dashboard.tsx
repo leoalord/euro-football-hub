@@ -75,7 +75,7 @@ function useMoreBelow() {
   return { ref, more, check };
 }
 
-/** Biggest results shown before everything else: three beside the table, two above it on a phone. */
+/** Leading results shown before everything else: three beside the table, two above it on a phone. */
 const TOP = 3;
 const TOP_PHONE = 2;
 
@@ -83,6 +83,9 @@ function LeagueSection({ league, updates }: { league: LeagueData; updates?: Site
   const { latestResults, nextMatches } = league;
   const news = league.news.slice(0, HEADLINES);
   const races = hasFacts(league);
+  // A new round is under way: its results lead, and the last round follows
+  const mixed = latestResults.some(m => m.earlierRound);
+  const title = mixed ? "Latest results" : "Biggest results";
   const rest = useRef<HTMLParagraphElement>(null);
   const { ref: panel, more, check } = useMoreBelow();
   const [open, setOpen] = useState(false); // phones only: fixtures and headlines wait behind a button
@@ -115,7 +118,7 @@ function LeagueSection({ league, updates }: { league: LeagueData; updates?: Site
       {(races || latestResults.length > 0) && (
         <div className="lg:hidden mb-6 rounded-lg border border-border bg-card">
           {races && <Block title="The races"><LeagueFacts league={league} /></Block>}
-          {latestResults.length > 0 && <Block title="Biggest results"><MatchList matches={latestResults.slice(0, TOP_PHONE)} /></Block>}
+          {latestResults.length > 0 && <Block title={title}><MatchList matches={latestResults.slice(0, TOP_PHONE)} /></Block>}
         </div>
       )}
       <ChangesNote changes={league.changes} />
@@ -136,12 +139,12 @@ function LeagueSection({ league, updates }: { league: LeagueData; updates?: Site
             data-testid={`panel-${league.slug}`}
           >
             {latestResults.length > 0 && (
-              <Block title="Biggest results" className="hidden lg:block"><MatchList matches={latestResults.slice(0, TOP)} /></Block>
+              <Block title={title} className="hidden lg:block"><MatchList matches={latestResults.slice(0, TOP)} /></Block>
             )}
             {hasUpdate(updates, league.slug) && <Block title="Latest update"><UpdateBody data={updates} scope={league.slug} /></Block>}
             {races && <Block title="The races" className="hidden lg:block"><LeagueFacts league={league} /></Block>}
             {latestResults.length > TOP_PHONE && (
-              <Block title="Other results" note="Biggest first" className={latestResults.length > TOP ? "" : "lg:hidden"}>
+              <Block title="Other results" note={mixed ? "New round first, then by size" : "Biggest first"} className={latestResults.length > TOP ? "" : "lg:hidden"}>
                 <div className="lg:hidden"><MatchList matches={latestResults.slice(TOP_PHONE)} /></div>
                 <div className="hidden lg:block"><MatchList matches={latestResults.slice(TOP)} /></div>
               </Block>
