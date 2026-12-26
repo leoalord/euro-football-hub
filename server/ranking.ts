@@ -49,6 +49,7 @@ interface Edge { key: "title" | "champions" | "europe" | "relegation"; at: numbe
 
 /** The lines that matter: after 1st, the last Champions League place, the last European place and the last safe place. */
 export function raceEdges(standings: StandingEntry[], slug: LeagueSlug): Edge[] {
+  if (!isWholeTable(standings)) return [];
   const count = (pattern: RegExp) => {
     const end = standings.findIndex(t => !pattern.test(t.zone || ""));
     return end === -1 ? 0 : end;
@@ -66,6 +67,10 @@ export function raceEdges(standings: StandingEntry[], slug: LeagueSlug): Edge[] 
 }
 
 const toRow = (t: StandingEntry): Row => ({ teamId: t.teamId, teamName: t.teamName, points: t.points, left: t.gamesRemaining ?? 0, played: t.gamesPlayed });
+
+/** A table with a missing row would put every line in the wrong place. */
+export const isWholeTable = (standings: StandingEntry[]) =>
+  standings.length >= 18 && new Set(standings.map(t => t.teamId)).size === standings.length && standings.every((t, i) => t.rank === i + 1);
 
 export const currentTable = (standings: StandingEntry[]): Row[] => standings.map(toRow);
 
@@ -186,8 +191,8 @@ function gapReason(match: Match, before: Row[], after: Row[], edges: Edge[], the
 
 // ---- How surprising ----
 
-/** "a 23% chance", "an 80% chance" */
-const chance = (pct: number) => `${/^(8|11$|18$)/.test(String(pct)) ? "an" : "a"} ${pct}% chance`;
+/** "a 23% pre-match chance", "an 80% pre-match chance" */
+const chance = (pct: number, of = "") => `${/^(8|11$|18$)/.test(String(pct)) ? "an" : "a"} ${pct}% pre-match ${of}chance`;
 
 export interface Surprise { value: number; reason?: string }
 
@@ -201,14 +206,14 @@ export function surprise(match: Match): Surprise | undefined {
     const pct = Math.max(odds.homePct, odds.awayPct);
     return {
       value: 0.7 * clamp((pct - 55) / 35),
-      reason: pct >= 65 ? `${favorite.name} held to a draw despite ${chance(pct)} to win` : undefined,
+      reason: pct >= 65 ? `${favorite.name} held to a draw despite ${chance(pct, "win ")}` : undefined,
     };
   }
   const winner = homeTeam.score > awayTeam.score ? homeTeam : awayTeam;
   const pct = winner === homeTeam ? odds.homePct : odds.awayPct;
   return {
     value: clamp((33 - pct) / 25),
-    reason: pct <= 25 ? `${pct <= 20 ? "Shock" : "Surprise"}: ${winner.name} had ${chance(pct)} to win` : undefined,
+    reason: pct <= 25 ? `${pct <= 20 ? "Shock" : "Surprise"}: ${winner.name} won with ${chance(pct)}` : undefined,
   };
 }
 
@@ -246,7 +251,8 @@ function crossing(match: Match, before: Row[], now: Row[], edges: Edge[]): Cross
 }
 
 /** What the leader's result did to the lead, when the same team led before and after. */
-function leadReason(match: Match, before: Row[], now: Row[], round: boolean): string | undefined {
+/** Only for a round everyone has played: before that, the chasers may have a game in hand. */
+function leadReason(match: Match, before: Row[], now: Row[]): string | undefined {
   const leader = now[0];
   if (now.length < 2 || !before[0] || before[0].teamId !== leader.teamId || !teamIds(match).includes(leader.teamId)) return undefined;
   const lead = now[0].points - now[1].points;
@@ -255,10 +261,9 @@ function leadReason(match: Match, before: Row[], now: Row[], round: boolean): st
   const team = match.homeTeam.id === leader.teamId ? match.homeTeam : match.awayTeam;
   const other = team === match.homeTeam ? match.awayTeam : match.homeTeam;
   const won = pointsWon(team.score ?? 0, other.score ?? 0);
-  const over = round ? " over the round" : "";
-  if (lead > was && won === 3) return `${team.name}'s lead grew from ${was} to ${plural(lead, "point")}${over}`;
-  if (lead < was && won < 3) return `${team.name}'s lead cut from ${was} to ${plural(lead, "point")}${over}`;
-  if (lead === was) return `${team.name} ${round ? "ended the round" : "stayed"} ${plural(lead, "point")} clear`;
+  if (lead > was && won === 3) return `${team.name}'s lead grew from ${was} to ${plural(lead, "point")} over the round`;
+  if (lead < was && won < 3) return `${team.name}'s lead cut from ${was} to ${plural(lead, "point")} over the round`;
+  if (lead === was) return `${team.name} ended the round ${plural(lead, "point")} clear`;
   return undefined;
 }
 
@@ -357,7 +362,7 @@ export function rankResults({ slug, standings, finished, scheduled = [], live = 
   const listed = (m: Match) => teamIds(m).every(id => standings.some(t => t.teamId === id));
   const settled = (m: Match) => hasScore(m) && listed(m) && (tableReadAt == null || kickoff(m) + TABLE_LAG <= tableReadAt);
   const maybeOver = (m: Match) => tableReadAt != null && tableReadAt - kickoff(m) > 1.6 * HOUR && tableReadAt - kickoff(m) < 4 * HOUR;
-  let sure = ![...live, ...scheduled].some(maybeOver);
+  let sure = isWholeTable(standings) && ![...live, ...scheduled].some(maybeOver);
   const scored = latestBatches(finished, standings.length).flatMap((batch, i) => {
     // Each batch is taken out of the table left by the one after it, so no result gets credit for another's
     const counted = batch.filter(settled);
@@ -372,7 +377,7 @@ export function rankResults({ slug, standings, finished, scheduled = [], live = 
     const tables = { before: docked(before), after: docked(after) };
     after = before;
     // Where a team stands "now" is only true of the newest batch
-    const claims = { sure, newest: i === 0, round: batch.length >= standings.length / 4 };
+    const claims = { sure, newest: i === 0, whole: batch.length * 2 === standings.length };
     return batch.map(match => scoreResult(match, tables, edges, claims, standings, history));
   });
 
@@ -386,15 +391,15 @@ export function rankResults({ slug, standings, finished, scheduled = [], live = 
 }
 
 /** `sure` is false when the table may not match the results: nothing is then said about the table. */
-function scoreResult(match: Match, { before, after }: { before: Row[]; after: Row[] }, edges: Edge[], { sure, newest, round }: { sure: boolean; newest: boolean; round: boolean }, standings: StandingEntry[], history: SavedRow[]) {
+function scoreResult(match: Match, { before, after }: { before: Row[]; after: Row[] }, edges: Edge[], { sure, newest, whole }: { sure: boolean; newest: boolean; whole: boolean }, standings: StandingEntry[], history: SavedRow[]) {
   if (!hasScore(match)) return { match, score: 0, reason: undefined };
   const { homeTeam, awayTeam } = match;
   const priced = surprise(match);
   const guess = estimatedChances(match, before);
   const p = priced ? { home: match.odds!.homePct! / 100, draw: match.odds!.drawPct! / 100, away: match.odds!.awayPct! / 100 } : guess;
-  // A guessed surprise counts half, so a match without prices can't lead the list on a guess
+  // Guesses count for less, so a match without prices can't lead the list on one
   const guessed = () => surprise({ ...match, odds: { homePct: guess.home * 100, drawPct: guess.draw * 100, awayPct: guess.away * 100 } })?.value ?? 0;
-  const surprised = priced?.value ?? guessed() / 2;
+  const surprised = priced?.value ?? guessed() / 3;
 
   const [homeStake, awayStake] = teamIds(match).map(id => teamStake(before, id, edges));
   const swing = (won: number, win: number) => Math.abs(won - (3 * win + p.draw)) / 3;
@@ -407,7 +412,7 @@ function scoreResult(match: Match, { before, after }: { before: Row[]; after: Ro
 
   const score =
     35 * surprised +
-    25 * (0.7 * effects[0] + 0.3 * effects[1]) +
+    (priced ? 25 : 18) * (0.7 * effects[0] + 0.3 * effects[1]) +
     15 * Math.max(homeStake, awayStake) +
     10 * (crossed?.weight ?? 0) +
     8 * (sharedRace(before, match, edges)?.strength ?? 0) +
@@ -416,12 +421,12 @@ function scoreResult(match: Match, { before, after }: { before: Row[]; after: Ro
 
   const late = match.lateGoal && `${match.lateGoal.kind === "winner" ? "Winner" : "Equalizer"} at ${match.lateGoal.clock}`;
   const rivals = sure ? rivalText(before, match, edges, "before") : undefined;
-  const gap = sure && newest ? gapReason(match, before, after, edges, round ? "before the round" : "before") : undefined;
+  const gap = sure && newest ? gapReason(match, before, after, edges, whole ? "before the round" : "before") : undefined;
   const reason = [
     optional("surprise", priced?.reason),
     optional("table", crossed?.reason),
     optional("chance", shift && shift.points >= 5 ? shift.reason : undefined),
-    optional("table", sure ? leadReason(match, before, after, round) : undefined),
+    optional("table", sure && whole ? leadReason(match, before, after) : undefined),
     optional("late", late && [late, rivals ?? gap].filter(Boolean).join(". ")),
     optional("rivals", rivals),
     optional("position", gap),
@@ -451,7 +456,6 @@ export function rankUpcoming({ slug, standings, scheduled }: RankInput): Match[]
 
 /** The goal that settled a match late on, if it came from the 85th minute. */
 export function lateGoal(details: any[] | undefined, homeId: string, homeScore: number, awayScore: number): Match["lateGoal"] {
-  if (Math.abs(homeScore - awayScore) > 1) return undefined;
   let home = 0;
   let away = 0;
   let decider: any;
@@ -460,7 +464,7 @@ export function lateGoal(details: any[] | undefined, homeId: string, homeScore: 
     // ESPN credits an own goal to the team it counts for
     if (goal.team?.id === homeId) home++;
     else away++;
-    if (home === away || wasLevel) decider = goal;
+    if (home === away || wasLevel) decider = goal; // the last one is where the result was settled, whatever followed
   }
   // Goals that don't add up to the score can't say which one settled it
   if (home !== homeScore || away !== awayScore || !decider) return undefined;

@@ -6,7 +6,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const MAX_AGE = 14 * DAY;
 /** Roundups tag a dozen teams or more, so their tags say nothing about any one of them. */
 const MAX_TEAMS = 4;
-const FILLER = /transfer (rumou?rs|news|talk)|rumou?rs|\bkits?\b|jersey|how to watch|kick-?off time|sweaters?|signing\b|transfer target|power ranking|ranking the|quiz/i;
+const FILLER = /transfer (rumou?rs|news|talk)|rumou?rs|\bkits?\b|jersey|how to watch|kick-?off time|sweaters?|youtuber|signing\b|transfer target|power ranking|ranking the|quiz/i;
 
 const HIGHLIGHTS = /highlights/i;
 const OTHER_COMPETITION = /intercontinental|club world cup|world cup|super cup|supercopa|supercoppa/i;
@@ -69,7 +69,9 @@ export function rankNews(articles: Article[], results: Match[], upcoming: Match[
     const race = Math.max(0, ...teams.map(id => teamStake(table, id, edges)));
     // Most of a story's value is gone after a few days
     const fresh = Math.max(0.3, 1 - (now - Date.parse(a.published)) / (7 * DAY));
-    return 10 + (25 * result + 20 * race) * fresh * (relevant ? 1 : 0.3);
+    // What a ruling does to the table matters more than who played last
+    const ruling = race > 0 && /\b(charges|verdict|docked|deduct)/i.test(a.headline) ? 25 : 0;
+    return 10 + ruling * fresh + (25 * result + 20 * race) * fresh * (relevant ? 1 : 0.3);
   };
 
   const newestFirst = articles

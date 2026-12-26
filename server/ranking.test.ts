@@ -59,13 +59,13 @@ test("a slight favorite losing is not a shock, a long shot winning is", () => {
   const slight = surprise(game(9, 10, [0, 1], [38, 27, 35]))!;
   assert.deepEqual(slight, { value: 0, reason: undefined });
   const shock = surprise(game(9, 10, [0, 1], [68, 18, 14]))!;
-  assert.equal(shock.reason, "Shock: Team 10 had a 14% chance to win");
+  assert.equal(shock.reason, "Shock: Team 10 won with a 14% pre-match chance");
   assert.ok(shock.value > 0.7);
   assert.deepEqual(order([game(9, 10, [0, 1], [38, 27, 35]), game(11, 12, [0, 1], [68, 18, 14])]).map(m => m.awayTeam.name), ["Team 12", "Team 10"]);
 });
 
 test("a draw counts as a surprise only against a clear favorite", () => {
-  assert.equal(surprise(game(1, 20, [1, 1], [80, 12, 8]))!.reason, "Team 1 held to a draw despite an 80% chance to win");
+  assert.equal(surprise(game(1, 20, [1, 1], [80, 12, 8]))!.reason, "Team 1 held to a draw despite an 80% pre-match win chance");
   assert.equal(surprise(game(1, 20, [1, 1], [45, 28, 27]))!.value, 0);
 });
 
@@ -139,13 +139,56 @@ test("gaps say they are measured over the round, not at kickoff", () => {
   assert.equal(freiburg.reason!.text, "Winner at 90+4'. SC Freiburg now 1 point off the top, 3 before the round");
 });
 
+test("nothing is said about the lead until everyone has played", () => {
+  // Lazio play on Saturday, Inter on Sunday (made-up scores on the real table)
+  const { standings, finished } = real["ita.1"];
+  const id = (n: string) => standings.find(t => t.teamName === n)!.teamId;
+  const saturday = ([["Fiorentina", "Lazio"], ["Torino", "Venezia"], ["AS Roma", "Frosinone"], ["Cagliari", "Genoa"], ["Monza", "AC Milan"]] as const)
+    .map(([h, a], i): Match => ({
+      id: `s${i}`, date: "2027-01-02T14:00Z", status: "Full Time",
+      homeTeam: { id: id(h), name: h, abbreviation: "", logo: "", score: 1 }, awayTeam: { id: id(a), name: a, abbreviation: "", logo: "", score: 1 },
+    }));
+  const played = new Set(saturday.flatMap(m => [m.homeTeam.id, m.awayTeam.id]));
+  const table = standings.map(t => (played.has(t.teamId) ? { ...t, points: t.points + 1, gamesPlayed: t.gamesPlayed + 1 } : t))
+    .sort((a, b) => b.points - a.points).map((t, i) => ({ ...t, rank: i + 1, zone: standings[i].zone }));
+  const list = rankResults({ slug: "ita.1", standings: table, finished: [...finished, ...saturday] });
+  assert.equal(list.length, 5);
+  assert.ok(list.every(m => !/round \d|lead (grew|cut)/.test(m.reason?.text ?? "")));
+});
+
+test("a table with a missing row says nothing about any race", () => {
+  const { finished, scheduled, standings } = real["eng.1"];
+  const cut = standings.slice(1);
+  assert.ok(rankUpcoming({ slug: "eng.1", standings: cut, finished, scheduled }).every(m => !m.reason));
+  assert.ok(rankResults({ slug: "eng.1", standings: cut, finished }).every(m => !["table", "rivals", "position"].includes(m.reason?.kind ?? "")));
+});
+
+test("missing odds don't put a match first part-way through a round either", () => {
+  for (const s of slugs) {
+    const round = latestRound(real[s].finished, real[s].standings.length).sort((a, b) => a.date.localeCompare(b.date));
+    for (let n = Math.ceil(round.length / 2); n <= round.length; n++) {
+      const finished = round.slice(0, n);
+      const standings = [...tableBefore(currentTable(real[s].standings), round.slice(n))].map((row, i) => {
+        const t = real[s].standings.find(x => x.teamId === row.teamId)!;
+        return { ...t, points: row.points, gamesPlayed: row.played, gamesRemaining: row.left, rank: i + 1, zone: real[s].standings[i].zone };
+      });
+      const list = (ms: Match[]) => rankResults({ slug: s, standings, finished: ms }).map(m => m.id);
+      const full = list(finished);
+      for (const m of finished) {
+        const without = list(finished.map(x => (x === m ? { ...x, odds: undefined } : x)));
+        assert.ok(without[0] !== m.id || full[0] === m.id, `${s} ${n} ${name(m)}`);
+      }
+    }
+  }
+});
+
 test("points docked later leave older rounds alone and count in newer ones", () => {
   const { standings, finished } = real["fra.1"];
   const { teamId } = standings.find(t => t.teamName === "Marseille")!;
   const deductions = [{ teamId, points: 1, on: "2026-12-17" }];
   const psg = (list: Match[]) => list.find(m => [m.homeTeam.name, m.awayTeam.name].includes("Paris Saint-Germain"))!.reason?.text;
   assert.equal(psg(rankResults({ slug: "fra.1", standings, finished, deductions })), "Paris Saint-Germain ended the round 8 points clear");
-  // Made-up next round: PSG draw, Marseille win
+  // Made-up next round: PSG draw, Marseille win, everyone else draws
   const team = (n: string) => standings.find(t => t.teamName === n)!;
   const play = (h: string, a: string, score: [number, number]): Match => ({
     id: h, date: "2027-01-03T15:00Z", status: "Full Time",
@@ -153,13 +196,13 @@ test("points docked later leave older rounds alone and count in newer ones", () 
     awayTeam: { id: team(a).teamId, name: a, abbreviation: "", logo: "", score: score[1] },
   });
   const others = standings.map(t => t.teamName).filter(n => !["Paris Saint-Germain", "Marseille", "Brest", "Lens"].includes(n));
-  const round = [play("Lens", "Paris Saint-Germain", [1, 1]), play("Brest", "Marseille", [0, 1]), ...[0, 2, 4].map(i => play(others[i], others[i + 1], [0, 0]))];
+  const round = [play("Lens", "Paris Saint-Germain", [1, 1]), play("Brest", "Marseille", [0, 1]), ...Array.from({ length: others.length / 2 }, (_, i) => i * 2).map(i => play(others[i], others[i + 1], [0, 0]))];
   const add = (id: string) => round.reduce((n, m) => {
     const [us, them] = m.homeTeam.id === id ? [m.homeTeam, m.awayTeam] : m.awayTeam.id === id ? [m.awayTeam, m.homeTeam] : [];
     return !us ? n : n + (us.score! > them!.score! ? 3 : us.score === them!.score ? 1 : 0);
   }, 0);
   const after = standings.map(t => ({ ...t, points: t.points + add(t.teamId), gamesPlayed: t.gamesPlayed + (round.some(m => [m.homeTeam.id, m.awayTeam.id].includes(t.teamId)) ? 1 : 0) }))
-    .sort((a, b) => b.points - a.points).map((t, i) => ({ ...t, zone: standings[i].zone }));
+    .sort((a, b) => b.points - a.points).map((t, i) => ({ ...t, rank: i + 1, zone: standings[i].zone }));
   assert.equal(psg(rankResults({ slug: "fra.1", standings: after, finished: [...finished, ...round], deductions })), "Paris Saint-Germain's lead cut from 9 to 7 points over the round");
 });
 
@@ -279,7 +322,10 @@ test("late goals are named only when they settled the match", () => {
   assert.deepEqual(lateGoal([goal("h", "10'"), goal("a", "88'")], "h", 1, 1), { kind: "equalizer", clock: "88'" });
   // A late consolation, a comfortable win and goals that don't add up
   assert.equal(lateGoal([goal("h", "10'"), goal("h", "20'"), goal("a", "90'")], "h", 2, 1), undefined);
-  assert.equal(lateGoal([goal("h", "87'"), goal("h", "89'")], "h", 2, 0), undefined);
+  assert.equal(lateGoal([goal("h", "10'"), goal("h", "87'"), goal("h", "89'")], "h", 3, 0), undefined);
+  // Sassuolo 4-1 Parma: level until the 89th minute, then two more
+  const sassuolo = real["ita.1"].finished.find(m => m.homeTeam.name === "Sassuolo" && m.homeTeam.score === 4)!;
+  assert.deepEqual(lateGoal([goal("a", "20'"), goal("h", "68'"), goal("h", "89'"), goal("h", "90'+3'"), goal("h", "90'+5'")], "h", sassuolo.homeTeam.score!, sassuolo.awayTeam.score!), { kind: "winner", clock: "89'" });
   assert.equal(lateGoal([goal("h", "90'")], "h", 2, 1), undefined);
   assert.equal(lateGoal(undefined, "h", 0, 0), undefined);
 });

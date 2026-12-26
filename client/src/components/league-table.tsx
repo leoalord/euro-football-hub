@@ -1,3 +1,4 @@
+import { breakable } from "@/lib/utils";
 import type { Chance, ChanceMove, LeagueData, StandingEntry, TableChanges } from "@shared/schema";
 import { format, formatDistanceToNow } from "date-fns";
 
@@ -210,7 +211,7 @@ export function LeagueTable({ standings, changes, notes = [], detailed = false }
                 <img src={team.teamLogo} alt="" className="w-5 h-5 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
                 {/* On phones names wrap and badges sit underneath, so neither gets cut off. */}
                 <div className="min-w-0 sm:flex sm:items-center sm:gap-2">
-                  <span className="block font-medium leading-snug text-foreground [overflow-wrap:anywhere] sm:truncate" title={team.teamName}>{team.teamName.replace("Mönchengladbach", "Mönchen\u00adgladbach")}</span>
+                  <span className="block font-medium leading-snug text-foreground [overflow-wrap:anywhere] sm:truncate" title={team.teamName}>{breakable(team.teamName)}</span>
                   <span className={detailed ? "flex-shrink-0" : "flex-shrink-0 hidden sm:inline lg:hidden xl:inline"}>
                     <CompetitionBadges competitions={team.activeCompetitions} />
                   </span>
@@ -265,6 +266,7 @@ export function TableKey({ league }: { league?: LeagueData }) {
             {label}
           </span>
         ))}
+        <span>Form shows the last five league games, newest on the right.</span>
         <span>Colors show where teams would finish if the season ended today.</span>
       </div>
       <p>

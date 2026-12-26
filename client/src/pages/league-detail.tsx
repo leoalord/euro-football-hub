@@ -1,3 +1,4 @@
+import { breakable } from "@/lib/utils";
 import { useCachedQuery } from "@/hooks/use-cached-query";
 import { LEAGUES, type Article, type LeagueData, type LeagueSlug, type Match } from "@shared/schema";
 import { Link, useParams } from "wouter";
@@ -57,21 +58,21 @@ function MatchCard({ match }: { match: Match }) {
       'bg-accent/30'
     }`}>
     <div className="flex items-center gap-3">
-      <div className="flex-1 text-right">
+      <div className="flex-1 min-w-0 text-right">
         <div className="flex items-center justify-end gap-2">
-          <div className="flex flex-col items-end">
-            <span className="text-sm font-medium text-foreground">{match.homeTeam.name}</span>
+          <div className="flex flex-col items-end min-w-0">
+            <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">{breakable(match.homeTeam.name)}</span>
           </div>
           {match.homeTeam.logo && (
-            <img src={match.homeTeam.logo} alt="" className="w-5 h-5 object-contain" loading="lazy" crossOrigin="anonymous" />
+            <img src={match.homeTeam.logo} alt="" className="w-5 h-5 flex-shrink-0 object-contain" loading="lazy" crossOrigin="anonymous" />
           )}
         </div>
       </div>
-      <div className="flex flex-col items-center min-w-[64px]">
+      <div className="flex flex-col items-center min-w-[64px] text-center">
         {isScheduled ? (
           <>
             <span className="text-sm font-medium text-muted-foreground">vs</span>
-            <span className={`text-xs ${off ? "text-amber-300" : "text-muted-foreground"}`}>{off ?? dateStr}</span>
+            <span className={`text-xs ${off ? "text-amber-300" : "text-muted-foreground"}`}>{off ?? dateStr.split(", ").map(part => <span key={part} className="block sm:inline whitespace-nowrap">{part} </span>)}</span>
           </>
         ) : (
           <>
@@ -84,13 +85,13 @@ function MatchCard({ match }: { match: Match }) {
           </>
         )}
       </div>
-      <div className="flex-1">
+      <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
           {match.awayTeam.logo && (
-            <img src={match.awayTeam.logo} alt="" className="w-5 h-5 object-contain" loading="lazy" crossOrigin="anonymous" />
+            <img src={match.awayTeam.logo} alt="" className="w-5 h-5 flex-shrink-0 object-contain" loading="lazy" crossOrigin="anonymous" />
           )}
-          <div className="flex flex-col">
-            <span className="text-sm font-medium text-foreground">{match.awayTeam.name}</span>
+          <div className="flex flex-col min-w-0">
+            <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">{breakable(match.awayTeam.name)}</span>
           </div>
         </div>
       </div>

@@ -3,8 +3,12 @@ import { Fragment } from "react";
 
 /** Explains a number in the table that results can't. The † also stands beside that number. */
 export function TableNotes({ league }: { league: LeagueData }) {
+  const chances = league.standings.some(t => t.titleChance || t.relegationChance);
   return (
-    <>
+    <div className="space-y-1">
+      {chances && (
+        <p className="text-xs text-muted-foreground">Chances come from Kalshi prices: {"<"} is an upper limit, * a rough figure.</p>
+      )}
       {league.insights?.notes?.map(note => (
         <p key={note.text} className="text-[13px] leading-snug text-muted-foreground max-w-[80ch]" data-testid="table-note">
           † {note.text}{" "}
@@ -13,7 +17,7 @@ export function TableNotes({ league }: { league: LeagueData }) {
           </a>
         </p>
       ))}
-    </>
+    </div>
   );
 }
 

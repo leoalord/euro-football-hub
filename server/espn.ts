@@ -202,18 +202,21 @@ function isCompletedStatus(status: string): boolean {
   return st.includes("full") || st.includes("final");
 }
 
+/** Kept in the list so the page can say so, but not ranked: the listed kickoff no longer holds. */
+const CALLED_OFF = /postpon|cancel|abandon|suspend|delay/i;
+
 function isUpcomingStatus(status: string): boolean {
   const st = status.toLowerCase();
-  return st.includes("scheduled") || st.includes("pre") || st.includes("postponed");
+  return st.includes("scheduled") || st.includes("pre") || CALLED_OFF.test(status);
 }
 
 const isLiveStatus = (status: string) => /progress|half/i.test(status);
 
-/** Far enough ahead to reach past a winter break. */
+/** Far enough either way to reach across a winter break. */
 async function fetchLeagueMatches(slug: LeagueSlug): Promise<LeagueMatches> {
   return cached(`matches:${slug}`, getCacheTTL(), async () => {
     const now = new Date();
-    const matches = await fetchMatchesForDateRange(slug, addDays(now, -45), addDays(now, 24));
+    const matches = await fetchMatchesForDateRange(slug, addDays(now, -60), addDays(now, 24));
     const recent = matches
       .filter(m => isCompletedStatus(m.status))
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -229,6 +232,7 @@ function applyRecentForm(standings: StandingEntry[], recentMatches: Match[]): vo
   for (const team of standings) {
     const teamMatches = recentMatches
       .filter(m => m.homeTeam.id === team.teamId || m.awayTeam.id === team.teamId)
+      .filter(m => m.homeTeam.score != null && m.awayTeam.score != null)
       .slice(0, 5);
     if (teamMatches.length === 0) continue;
     team.recentForm = teamMatches.map(m => {
@@ -277,7 +281,7 @@ const CONTEXT_NOTES: { slug: LeagueSlug; until: string; teamName: string; column
     until: "2027-06-30",
     teamName: "Marseille",
     column: "points",
-    text: "Marseille were docked one point on Dec 17 for missing financial targets. ESPN's table, used here, still shows the old total. The gaps listed under The races and Next matches include the deduction.",
+    text: "Marseille were docked one point on Dec 17 for missing financial targets. ESPN's table doesn't show it yet, so their total here is one lower.",
     url: "https://www.espn.com/soccer/story/_/id/50817775/marseille-docked-one-point-financial-watchdog-ruling",
     deducted: { points: 1, on: "2026-12-17" },
   },
@@ -322,9 +326,7 @@ export function computeInsights(table: StandingEntry[], slug: LeagueSlug, now = 
     const gap = lead === 0
       ? `${leader.teamName} and ${second.teamName} are level on points at the top`
       : `${leader.teamName} lead ${second.teamName} by ${points(lead)}`;
-    const docked = [leader, second].find(t => table.some(r => r.teamId === t.teamId && r.points !== t.points));
-    const counting = docked ? `, counting the points ${docked.teamName} were docked` : "";
-    insights.title = lead === 0 ? `${gap}${counting}.` : `${gap} with ${left} to play${counting}.`;
+    insights.title = lead === 0 ? `${gap}.` : `${gap} with ${left} to play.`;
   }
 
   // Follow the table's own European places, counted from the top. A cup winner
@@ -501,12 +503,13 @@ async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
     standings,
     history,
     finished: recentMatches,
-    scheduled: matches.upcoming.filter(m => !/postponed/i.test(m.status)),
+    scheduled: matches.upcoming.filter(m => !CALLED_OFF.test(m.status)),
     live: matches.live,
     tableReadAt: tableReadAt ?? 0, // unknown: nothing is claimed about the table
   };
+  const shown = withDeductions(standings, slug);
   const latestResults = rankResults({ ...ranking, ...earnedPoints(standings, slug) });
-  const next = rankUpcoming({ ...ranking, standings: withDeductions(standings, slug) });
+  const next = rankUpcoming({ ...ranking, standings: shown });
   const iso = (timestamp?: number) => (timestamp ? new Date(timestamp).toISOString() : undefined);
 
   return {
@@ -515,13 +518,13 @@ async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
     country: config.country,
     flag: config.flag,
     logo: config.logo,
-    standings,
+    standings: shown,
     recentMatches,
     upcomingMatches: matches.upcoming,
     latestResults,
     nextMatches: [...matches.live, ...next],
-    changes: tableChanges(standings, history),
-    news: rankNews(news, latestResults, next, standings, slug),
+    changes: tableChanges(shown, history),
+    news: rankNews(news, latestResults, next, shown, slug),
     insights: computeInsights(standings, slug),
     tableReadAt: standings.length > 0 ? iso(tableReadAt) : undefined,
     oddsReadAt: kalshiOdds ? iso(leagueOddsReadAt(slug)) : undefined,

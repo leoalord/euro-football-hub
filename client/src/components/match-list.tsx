@@ -1,3 +1,4 @@
+import { breakable } from "@/lib/utils";
 import type { Match, MatchReason } from "@shared/schema";
 import { format } from "date-fns";
 
@@ -9,7 +10,7 @@ export function ReasonText({ reason }: { reason?: MatchReason }) {
 export const isLive = (match: Match) => /progress|half/i.test(match.status);
 
 /** Called off or stopped: the listed kickoff no longer holds. */
-export const calledOff = (match: Match) => (/postpon|cancel|abandon|suspend/i.exec(match.status) ? match.status : undefined);
+export const calledOff = (match: Match) => (/postpon|cancel|abandon|suspend|delay/i.exec(match.status) ? match.status : undefined);
 const isOver = (match: Match) => /full|final|\bafter\b|penalt/i.test(match.status);
 
 /** Compact fixtures or results: one line per team, with the win chance or score on the right. */
@@ -28,7 +29,7 @@ export function MatchList({ matches }: { matches: Match[] }) {
           return (
             <div className="flex items-center gap-2">
               <img src={team.logo} alt="" className="w-4 h-4 object-contain" loading="lazy" crossOrigin="anonymous" />
-              <span className={`min-w-0 leading-snug ${lost ? "text-muted-foreground" : "text-foreground"}`} title={team.name}>{team.name}</span>
+              <span className={`min-w-0 leading-snug ${lost ? "text-muted-foreground" : "text-foreground"}`} title={team.name}>{breakable(team.name)}</span>
               <span className={`ml-auto tabular-nums ${played && !lost ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
                 {played ? team.score : pct != null && !over && !off ? `${pct}%` : ""}
               </span>
