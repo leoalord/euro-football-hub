@@ -1,10 +1,10 @@
+import { CompetitionBanner } from "@/components/competition-banner";
 import { useCachedQuery } from "@/hooks/use-cached-query";
 import { HEADLINES, type Article, type DashboardData, type LeagueData, type SiteUpdates } from "@shared/schema";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { Link } from "wouter";
-import { ArrowDown, ArrowRight } from "lucide-react";
-import { ChangesNote, COMP_COLORS, LeagueTable, ReadTimes, TableKey } from "@/components/league-table";
+import { ArrowDown, Activity, Newspaper, CalendarDays, ChartNoAxesColumn } from "lucide-react";
+import { ChangesNote, CupBadge, LeagueTable, ReadTimes, TableKey } from "@/components/league-table";
 import { hasUpdate, UpdateBody, useSiteUpdates } from "@/components/site-update";
 import { Skeleton } from "@/components/ui/skeleton";
 import { hasFacts, LeagueFacts, TableNotes } from "@/components/league-facts";
@@ -23,10 +23,13 @@ const BADGES = [
 ] as const;
 
 function Block({ title, note, className = "", children }: { title: string; note?: string; className?: string; children: ReactNode }) {
+  const Icon = title === "The races" ? ChartNoAxesColumn
+    : title === "Headlines" || title === "Latest update" ? Newspaper
+    : title === "Next matches" ? CalendarDays : Activity;
   return (
-    <section className={`px-4 py-4 border-b border-border last:border-0 ${className}`}>
+    <section className={`match-block px-4 py-3 border-b border-border last:border-0 ${className}`}>
       <div className="flex items-baseline justify-between gap-3 mb-2.5">
-        <h3 className="text-[15px] font-semibold text-foreground">{title}</h3>
+        <h3 className="flex items-center gap-2 font-bold text-foreground"><Icon size={17} className="competition-ink" />{title}</h3>
         {note && <span className="text-xs text-muted-foreground">{note}</span>}
       </div>
       {children}
@@ -99,36 +102,27 @@ function LeagueSection({ league, updates }: { league: LeagueData; updates?: Site
   return (
     <section
       id={league.slug}
-      className="scroll-mt-20 py-6 border-b border-border last:border-0"
+      data-competition={league.slug}
+      className="league-section"
       aria-labelledby={`${league.slug}-name`}
       data-testid={`league-card-${league.slug}`}
     >
-      <div className="flex items-center gap-2.5 mb-2">
-        {league.logo && <img src={league.logo} alt="" className="w-7 h-7 object-contain" crossOrigin="anonymous" />}
-        <h2 id={`${league.slug}-name`} tabIndex={-1} className="outline-none font-display text-2xl font-semibold leading-none text-foreground">{league.name}</h2>
-        <Link
-          href={`/league/${league.slug}`}
-          className="ml-auto flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground whitespace-nowrap"
-          aria-label={`Full ${league.name} page`}
-        >
-          Full page <ArrowRight className="w-4 h-4" />
-        </Link>
-      </div>
+      <CompetitionBanner competition={league} />
       {/* On phones the panel is far below the table, so the races and the results that mattered come first */}
       {(races || latestResults.length > 0) && (
-        <div className="lg:hidden mb-6 rounded-lg border border-border bg-card">
-          {races && <Block title="The races"><LeagueFacts league={league} /></Block>}
+        <div className="lg:hidden mb-3 match-panel">
+          {races && <Block title="The races" className="races"><LeagueFacts league={league} /></Block>}
           {latestResults.length > 0 && <Block title={title}><MatchList matches={latestResults.slice(0, TOP_PHONE)} /></Block>}
         </div>
       )}
       <ChangesNote changes={league.changes} />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-x-8 lg:gap-y-3">
-        <div className="min-w-0">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-x-5 lg:gap-y-3">
+        <div className="min-w-0 standings-panel">
           <LeagueTable standings={league.standings} changes={league.changes} notes={league.insights?.notes} />
         </div>
         <div className="empty:hidden lg:row-start-2"><TableNotes league={league} /></div>
         {/* On desktop the table sets the height and this scrolls inside it; on phones it is part of the page */}
-        <div className="relative overflow-hidden rounded-lg border border-border bg-card lg:col-start-2 lg:row-start-1 lg:min-h-[26rem]">
+        <div className="relative match-panel lg:col-start-2 lg:row-start-1 lg:min-h-[26rem]">
           <div
             ref={panel}
             className="lg:absolute lg:inset-0 lg:overflow-y-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
@@ -142,7 +136,7 @@ function LeagueSection({ league, updates }: { league: LeagueData; updates?: Site
               <Block title={title} className="hidden lg:block"><MatchList matches={latestResults.slice(0, TOP)} /></Block>
             )}
             {hasUpdate(updates, league.slug) && <Block title="Latest update"><UpdateBody data={updates} scope={league.slug} /></Block>}
-            {races && <Block title="The races" className="hidden lg:block"><LeagueFacts league={league} /></Block>}
+            {races && <Block title="The races" className="races hidden lg:block"><LeagueFacts league={league} /></Block>}
             {latestResults.length > TOP_PHONE && (
               <Block title="Other results" note={mixed ? "New round first, then by size" : "Biggest first"} className={latestResults.length > TOP ? "" : "lg:hidden"}>
                 <div className="lg:hidden"><MatchList matches={latestResults.slice(TOP_PHONE)} /></div>
@@ -186,6 +180,7 @@ function LeagueSection({ league, updates }: { league: LeagueData; updates?: Site
 
 /** Highlights the league currently on screen and jumps between them. */
 function LeagueNav({ leagues }: { leagues: LeagueData[] }) {
+  const nav = useRef<HTMLElement>(null);
   const [current, setCurrent] = useState(leagues[0]?.slug);
   useEffect(() => {
     const update = () => {
@@ -196,20 +191,27 @@ function LeagueNav({ leagues }: { leagues: LeagueData[] }) {
     window.addEventListener("scroll", update, { passive: true });
     return () => window.removeEventListener("scroll", update);
   }, [leagues]);
+  useEffect(() => {
+    const bar = nav.current;
+    const tab = bar?.querySelector<HTMLElement>('[aria-current]');
+    if (!bar || !tab) return;
+    bar.scrollLeft = tab.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2;
+  }, [current]);
   return (
-    <nav className="max-w-7xl mx-auto px-4 mt-1 flex gap-[11px] sm:gap-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Jump to a league">
+    <nav ref={nav} className="league-nav max-w-7xl mx-auto px-4" aria-label="Jump to a league">
       {leagues.map(league => (
         <button
           key={league.slug}
           type="button"
           aria-current={current === league.slug ? "true" : undefined}
-          className={`py-2.5 text-[13px] sm:text-[15px] whitespace-nowrap border-b-2 transition-colors ${current === league.slug ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          data-competition={league.slug}
           onClick={() => {
             track("league-jump", { league: league.name });
             document.getElementById(league.slug)?.scrollIntoView();
             document.getElementById(`${league.slug}-name`)?.focus({ preventScroll: true }); // so Tab carries on from there
           }}
         >
+          {league.logo && <img alt="" src={league.logo.replace("/500-dark/", "/500/")} className="w-6 h-6 object-contain" />}
           {league.name}
         </button>
       ))}
@@ -248,7 +250,8 @@ export default function Dashboard() {
         {data && <LeagueNav leagues={data.leagues} />}
       </SiteHeader>
 
-      <main className="max-w-7xl mx-auto px-4">
+      <main className="max-w-7xl mx-auto px-2 sm:px-4">
+        <h1 className="sr-only">League standings and results</h1>
         {error && !data && <p className="text-center py-12 text-destructive text-base">Failed to load data. Retrying...</p>}
         {!data
           ? [...Array(2)].map((_, i) => <LoadingSection key={i} />)
@@ -263,7 +266,7 @@ export default function Dashboard() {
               <span className="font-medium text-foreground">{title}</span>
               {cups.map(([code, name]) => (
                 <span key={code} className="flex items-center gap-1.5">
-                  <span className={`text-[10px] font-semibold px-1 leading-[14px] rounded-sm border ${COMP_COLORS[code]}`}>{code}</span>
+                  <CupBadge code={code} />
                   {name}
                 </span>
               ))}

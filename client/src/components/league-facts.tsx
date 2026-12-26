@@ -1,3 +1,4 @@
+import { Trophy, Globe2, TrendingDown } from "lucide-react";
 import type { LeagueData } from "@shared/schema";
 import { Fragment } from "react";
 
@@ -27,17 +28,21 @@ export const hasFacts = ({ insights }: LeagueData) => !!(insights?.title || insi
 /** The state of each race in a line, with team names in bold. */
 export function LeagueFacts({ league }: { league: LeagueData }) {
   const { title, europe, relegation } = league.insights ?? {};
-  const facts = [["🏆", title], ["🌍", europe], ["🔻", relegation]].filter(([, text]) => text) as string[][];
-  if (facts.length === 0) return null;
+  const facts = [
+    { Icon: Trophy, text: title, color: "text-amber-600 dark:text-amber-300" },
+    { Icon: Globe2, text: europe, color: "text-blue-600 dark:text-blue-300" },
+    { Icon: TrendingDown, text: relegation, color: "text-rose-600 dark:text-rose-300" },
+  ];
+  if (!hasFacts(league)) return null;
   // Longest first, so a short name can't match inside a longer one
   const names = league.standings.map(t => t.teamName).sort((a, b) => b.length - a.length)
     .map(n => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const pattern = names.length > 0 ? new RegExp(`(${names.join("|")})`) : undefined;
   return (
     <ul className="space-y-2 text-sm leading-snug">
-      {facts.map(([icon, text]) => (
+      {facts.map(({ Icon, text, color }) => text && (
         <li key={text} className="flex gap-2.5 text-muted-foreground">
-          <span aria-hidden="true">{icon}</span>
+          <Icon size={16} aria-hidden className={`mt-0.5 shrink-0 ${color}`} />
           <span>
             {(pattern ? text.split(pattern) : [text]).map((part, i) =>
               i % 2 ? <strong key={i} className="font-semibold text-foreground">{part}</strong> : <Fragment key={i}>{part}</Fragment>)}

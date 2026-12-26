@@ -9,6 +9,7 @@ import LeagueDetail from "@/pages/league-detail";
 import EuropeanCups from "@/pages/european-cups";
 import Privacy from "@/pages/privacy";
 import NotFound from "@/pages/not-found";
+import { ThemeProvider } from "next-themes";
 import { useEffect } from "react";
 
 
@@ -29,19 +30,16 @@ function AppRouter() {
 }
 
 function App() {
-  // Force dark mode on mount
-  useEffect(() => {
-    document.documentElement.classList.add("dark");
-  }, []);
-
   return (
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <Toaster />
-        <Router hook={useHashLocation}>
-          <AppRouter />
-        </Router>
-      </TooltipProvider>
+      <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false} storageKey="efh-theme">
+        <TooltipProvider>
+          <Toaster />
+          <Router hook={useHashLocation}>
+            <AppRouter />
+          </Router>
+        </TooltipProvider>
+      </ThemeProvider>
     </QueryClientProvider>
   );
 }

@@ -1,10 +1,12 @@
+import { TeamCrest } from "@/components/team-crest";
+import { CompetitionBanner } from "@/components/competition-banner";
 import { breakable } from "@/lib/utils";
 import { useCachedQuery } from "@/hooks/use-cached-query";
 import { LEAGUES, type Article, type LeagueData, type LeagueSlug, type Match } from "@shared/schema";
 import { Link, useParams } from "wouter";
 import { useEffect } from "react";
 import { ArrowLeft, ExternalLink } from "lucide-react";
-import { ChangesNote, COMP_COLORS, LeagueTable, ReadTimes, TableKey } from "@/components/league-table";
+import { ChangesNote, CupBadge, LeagueTable, ReadTimes, TableKey } from "@/components/league-table";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -55,7 +57,7 @@ function MatchCard({ match }: { match: Match }) {
   return (
     <div className={`py-2.5 px-2 sm:px-3 rounded-lg ${
       isLive ? 'bg-primary/5 border border-primary/20' :
-      'bg-accent/30'
+      'bg-card border border-card-border'
     }`}>
     <div className="flex items-center gap-2 sm:gap-3">
       <div className="flex-1 min-w-0 text-right">
@@ -64,7 +66,7 @@ function MatchCard({ match }: { match: Match }) {
             <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">{breakable(match.homeTeam.name)}</span>
           </div>
           {match.homeTeam.logo && (
-            <img src={match.homeTeam.logo} alt="" className="w-5 h-5 flex-shrink-0 object-contain" loading="lazy" crossOrigin="anonymous" />
+            <TeamCrest src={match.homeTeam.logo} className="w-5 h-5 flex-shrink-0 object-contain" />
           )}
         </div>
       </div>
@@ -72,7 +74,7 @@ function MatchCard({ match }: { match: Match }) {
         {isScheduled ? (
           <>
             <span className="text-sm font-medium text-muted-foreground">vs</span>
-            <span className={`text-xs ${off ? "text-amber-300" : "text-muted-foreground"}`}>{off ?? dateStr.split(", ").map(part => <span key={part} className="block sm:inline whitespace-nowrap">{part} </span>)}</span>
+            <span className={`text-xs ${off ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`}>{off ?? dateStr.split(", ").map(part => <span key={part} className="block sm:inline whitespace-nowrap">{part} </span>)}</span>
           </>
         ) : (
           <>
@@ -88,7 +90,7 @@ function MatchCard({ match }: { match: Match }) {
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
           {match.awayTeam.logo && (
-            <img src={match.awayTeam.logo} alt="" className="w-5 h-5 flex-shrink-0 object-contain" loading="lazy" crossOrigin="anonymous" />
+            <TeamCrest src={match.awayTeam.logo} className="w-5 h-5 flex-shrink-0 object-contain" />
           )}
           <div className="flex flex-col min-w-0">
             <span className="text-sm font-medium text-foreground [overflow-wrap:anywhere]">{breakable(match.awayTeam.name)}</span>
@@ -111,7 +113,7 @@ function MatchCard({ match }: { match: Match }) {
 function MatchGroup({ title, matches }: { title: string; matches: Match[] }) {
   if (matches.length === 0) return null;
   return (
-    <section className="mb-6 max-w-3xl">
+    <section className="mb-6 max-w-3xl mx-auto">
       <h2 className="text-[15px] font-semibold text-foreground mb-2.5">{title}</h2>
       <div className="space-y-2">{matches.map(match => <MatchCard key={match.id} match={match} />)}</div>
     </section>
@@ -211,20 +213,17 @@ export default function LeagueDetail() {
     <div className="min-h-screen bg-background">
       <SiteHeader active="leagues" />
 
-      <main className="max-w-7xl mx-auto px-4 pt-4 pb-6 space-y-3">
+      <main className="max-w-7xl mx-auto px-2 sm:px-4 pt-4 pb-6 space-y-3" data-competition={slug}>
         <div>
           <Link href="/" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-2" data-testid="back-button">
             <ArrowLeft className="w-4 h-4" /> All leagues
           </Link>
-          <div className="flex items-center gap-3">
-            {data.logo && <img src={data.logo} alt="" className="w-7 h-7 object-contain" crossOrigin="anonymous" />}
-            <h1 className="font-display text-2xl font-semibold leading-none text-foreground">{data.name}</h1>
-          </div>
+          <CompetitionBanner competition={data} detail />
         </div>
 
         {/* Tabbed content */}
         <Tabs defaultValue="standings" className="w-full">
-          <TabsList className="bg-muted">
+          <TabsList className="league-tabs bg-card">
             <TabsTrigger value="standings" data-testid="tab-standings">Standings</TabsTrigger>
             <TabsTrigger value="upcoming" data-testid="tab-upcoming">Upcoming</TabsTrigger>
             <TabsTrigger value="results" data-testid="tab-results">Results</TabsTrigger>
@@ -267,7 +266,7 @@ export default function LeagueDetail() {
                 <span className="text-xs font-medium text-muted-foreground">Still in:</span>
                 {["UCL", "UEL", "UECL", ...(LEAGUE_CUP_KEYS[slug] || [])].map((key) => (
                   <span key={key} className="flex items-center gap-1 text-xs">
-                    <span className={`font-bold px-1 py-0 rounded border leading-tight ${COMP_COLORS[key] || "bg-muted text-muted-foreground border-border"}`}>{key}</span>
+                    <CupBadge code={key} />
                     <span className="text-muted-foreground">{COMP_NAMES[key] || key}</span>
                   </span>
                 ))}
@@ -278,7 +277,7 @@ export default function LeagueDetail() {
           <TabsContent value="upcoming" className="mt-4">
             {data.nextMatches.length + later.length > 0 ? (
               <>
-                <p className="mb-4 max-w-3xl text-xs text-muted-foreground">
+                <p className="mb-4 max-w-3xl mx-auto text-xs text-muted-foreground">
                   {[...data.nextMatches, ...later].some(m => m.odds?.homePct != null)
                     ? "Chances are for the result after 90 minutes, from DraftKings odds. They appear once a match has odds."
                     : "Win chances appear once DraftKings has odds."}

@@ -1,10 +1,11 @@
+import { TeamCrest } from "@/components/team-crest";
 import { breakable } from "@/lib/utils";
 import type { Match, MatchReason } from "@shared/schema";
 import { format } from "date-fns";
 
 export function ReasonText({ reason }: { reason?: MatchReason }) {
   if (!reason) return null;
-  return <span className={reason.kind === "surprise" ? "font-medium text-amber-300" : "text-foreground/80"}>{reason.text}</span>;
+  return <span className={reason.kind === "surprise" ? "font-medium text-amber-800 dark:text-amber-300" : "text-foreground/80"}>{reason.text}</span>;
 }
 
 export const isLive = (match: Match) => /progress|half/i.test(match.status);
@@ -28,9 +29,9 @@ export function MatchList({ matches }: { matches: Match[] }) {
           const lost = played && !live && team.score! < other.score!;
           return (
             <div className="flex items-center gap-2">
-              <img src={team.logo} alt="" className="w-4 h-4 object-contain" loading="lazy" crossOrigin="anonymous" />
+              <TeamCrest src={team.logo} className="w-4 h-4 object-contain" />
               <span className={`min-w-0 leading-snug ${lost ? "text-muted-foreground" : "text-foreground"}`} title={team.name}>{breakable(team.name)}</span>
-              <span className={`ml-auto tabular-nums ${played && !lost ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
+              <span className={`ml-auto tabular-nums ${played ? "score" : "text-muted-foreground"} ${played && !lost ? "score-strong" : ""}`}>
                 {played ? team.score : pct != null && !over && !off ? `${pct}%` : ""}
               </span>
             </div>
@@ -38,8 +39,8 @@ export function MatchList({ matches }: { matches: Match[] }) {
         };
         return (
           <li key={match.id} className="flex gap-3 py-2.5 first:pt-0 last:pb-0 text-sm" data-testid={`match-${match.id}`}>
-            <div className="w-[5.5rem] flex-shrink-0 text-[13px] text-muted-foreground leading-5">
-              {live ? <span className="text-primary font-medium">Live</span> : off ?? format(kickoff, "EEE MMM d")}
+            <div className="w-[4.9rem] flex-shrink-0 text-xs font-medium text-muted-foreground leading-5">
+              {live ? <span className="text-rose-700 dark:text-rose-300 font-bold">Live</span> : off ?? format(kickoff, "EEE MMM d")}
               {over && !played && <><br />No score yet</>}
               {!played && !over && !off && <><br />{match.timeTbc ? "Time TBC" : format(kickoff, "h:mm a")}</>}
             </div>

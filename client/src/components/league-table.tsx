@@ -1,19 +1,14 @@
+import { TeamCrest } from "@/components/team-crest";
 import { breakable } from "@/lib/utils";
 import { worthShowing } from "@shared/chances";
-import type { Chance, ChanceMove, LeagueData, StandingEntry, TableChanges } from "@shared/schema";
+import { COMPETITIONS, type Chance, type ChanceMove, type LeagueData, type StandingEntry, type TableChanges } from "@shared/schema";
 import { format, formatDistanceToNow } from "date-fns";
 
-export const COMP_COLORS: Record<string, string> = {
-  "UCL": "bg-blue-600/20 text-blue-300 border-blue-500/30",
-  "UEL": "bg-orange-600/20 text-orange-300 border-orange-500/30",
-  "UECL": "bg-green-600/20 text-green-300 border-green-500/30",
-  "FA": "bg-red-600/20 text-red-300 border-red-500/30",
-  "CC": "bg-emerald-600/20 text-emerald-300 border-emerald-500/30",
-  "DFB": "bg-red-600/20 text-red-300 border-red-500/30",
-  "CI": "bg-blue-600/20 text-blue-300 border-blue-500/30",
-  "CdR": "bg-red-600/20 text-red-300 border-red-500/30",
-  "CdF": "bg-blue-600/20 text-blue-300 border-blue-500/30",
-};
+const cupSlugs = Object.fromEntries(Object.entries(COMPETITIONS).map(([slug, cup]) => [cup.shortName, slug]));
+
+export function CupBadge({ code, title }: { code: string; title?: string }) {
+  return <span className="competition-badge" data-competition={cupSlugs[code]} title={title}>{code}</span>;
+}
 
 function zoneClass(zone?: string): string {
   const z = (zone || "").toLowerCase();
@@ -25,9 +20,9 @@ function zoneClass(zone?: string): string {
 }
 
 const RESULT = {
-  W: { color: "bg-green-500", name: "Win" },
-  D: { color: "bg-amber-500", name: "Draw" },
-  L: { color: "bg-red-500", name: "Loss" },
+  W: { letter: "W", name: "Win" },
+  D: { letter: "D", name: "Draw" },
+  L: { letter: "L", name: "Loss" },
 } as const;
 
 /** Last five results. The data is newest first; shown oldest to newest. */
@@ -36,12 +31,12 @@ export function FormIndicator({ form }: { form?: string }) {
   const results = form.slice(0, 5).split("").reverse().map(c => RESULT[c as keyof typeof RESULT]);
   return (
     <div
-      className="inline-flex gap-[3px] items-center"
+      className="form-strip"
       role="img"
       aria-label={`Form, oldest first: ${results.map(r => r?.name ?? "Unknown").join(", ")}`}
     >
       {results.map((r, i) => (
-        <span key={i} className={`w-2 h-2 rounded-full ${r?.color ?? "bg-muted-foreground/30"}`} title={r?.name} />
+        <span key={i} data-result={r?.letter} title={r?.name}>{r?.letter ?? "–"}</span>
       ))}
     </div>
   );
@@ -52,13 +47,7 @@ export function CompetitionBadges({ competitions }: { competitions?: StandingEnt
   return (
     <span className="inline-flex gap-0.5">
       {competitions.map(c => (
-        <span
-          key={c.slug}
-          className={`text-[10px] font-semibold px-1 leading-[14px] rounded-sm border ${COMP_COLORS[c.shortName] || "bg-muted text-muted-foreground border-border"}`}
-          title={`Still in the ${c.name}${c.stage ? `: ${c.stage}` : ""}`}
-        >
-          {c.shortName}
-        </span>
+        <CupBadge key={c.slug} code={c.shortName} title={`Still in the ${c.name}${c.stage ? `: ${c.stage}` : ""}`} />
       ))}
     </span>
   );
@@ -74,7 +63,7 @@ const savedDate = (day: string) => format(new Date(`${day}T00:00:00`), "EEE MMM 
 function MoveMark({ up, good, amount, label, places = false }: { up: boolean; good: boolean; amount?: number; label: string; places?: boolean }) {
   const sign = places ? <span className="text-[9px] align-[1px]">{up ? "▲" : "▼"}</span> : amount ? (up ? "+" : "−") : up ? "↑" : "↓";
   return (
-    <span className={`text-xs font-medium whitespace-nowrap ${good ? "text-emerald-400" : "text-orange-400"}`} title={label}>
+    <span className={`text-xs font-medium whitespace-nowrap ${good ? "text-emerald-700 dark:text-emerald-400" : "text-orange-800 dark:text-orange-400"}`} title={label}>
       <span aria-hidden="true">{sign}{amount}</span>
       <span className="sr-only">{label}</span>
     </span>
@@ -121,7 +110,7 @@ function ChanceCell({ chance, column, kind, confirmed, move, since, noted = fals
   if (confirmed) {
     const isThis = (confirmed === "champions") === (kind === "title");
     return (
-      <td className={`${cell} text-xs font-semibold ${kind === "title" ? "text-yellow-300" : "text-red-300"}`}>
+      <td className={`${cell} text-xs font-semibold ${kind === "title" ? "text-amber-800 dark:text-yellow-300" : "text-rose-700 dark:text-red-300"}`}>
         {isThis ? (confirmed === "champions" ? "Champions" : "Relegated") : ""}
       </td>
     );
@@ -138,7 +127,7 @@ function ChanceCell({ chance, column, kind, confirmed, move, since, noted = fals
     return <td className={cell} title="Under 5%"><span className="sr-only">Under 5%</span>{noted && <NoteSign />}</td>;
   }
   const strong = !chance.upperBound && chance.pct >= 5;
-  const color = strong ? (kind === "title" ? "text-yellow-300 font-semibold" : "text-red-300 font-semibold") : "text-muted-foreground";
+  const color = strong ? (kind === "title" ? "text-amber-800 dark:text-yellow-300 font-semibold" : "text-rose-700 dark:text-red-300 font-semibold") : "text-muted-foreground";
   const note = [
     chance.upperBound && "Nobody is offering to buy at any price, so this is only an upper limit",
     chance.thin && "Rough figure: few trades or a wide gap between buyers and sellers",
@@ -182,7 +171,7 @@ export function LeagueTable({ standings, changes, notes = [], detailed = false }
   const extra = "hidden md:table-cell text-center py-0.5 px-1 xl:px-2 tabular-nums text-muted-foreground";
   const head = "font-medium py-1 px-1 xl:px-2";
   return (
-    <table className="w-full text-[13px] sm:text-sm leading-[21px] sm:leading-[21px]" data-testid="standings-table">
+    <table className="standings w-full text-[13px] sm:text-sm leading-[21px] sm:leading-[21px]" data-testid="standings-table">
       <thead>
         <tr className="border-b border-border text-xs text-muted-foreground">
           <th className={`${head} text-right w-8`}><abbr title="Position" className="no-underline">#</abbr></th>
@@ -214,7 +203,7 @@ export function LeagueTable({ standings, changes, notes = [], detailed = false }
           return (
           <tr
             key={team.teamId}
-            className="border-b border-border/40 last:border-0 hover:bg-accent/30"
+            className="border-b border-border/70 last:border-0"
             data-testid={`standing-row-${team.teamId}`}
           >
             <td className={`text-right py-0.5 px-1 xl:px-2 tabular-nums text-muted-foreground ${zoneClass(team.zone)}`} title={team.zone}>
@@ -224,10 +213,10 @@ export function LeagueTable({ standings, changes, notes = [], detailed = false }
             {anyMoved && <td className="hidden sm:table-cell py-0.5 pl-0.5 pr-0 w-7 min-w-7 text-left">{placeMark}</td>}
             <td className="py-0.5 px-1 xl:px-2 pl-2 w-full max-w-0">
               <div className="flex items-center gap-2 min-w-0">
-                <img src={team.teamLogo} alt="" className="w-4 h-4 object-contain flex-shrink-0" loading="lazy" crossOrigin="anonymous" />
+                <TeamCrest src={team.teamLogo} className="w-[18px] h-[18px] object-contain flex-shrink-0" />
                 {/* On phones names wrap and badges sit underneath, so neither gets cut off. */}
                 <div className="min-w-0 sm:flex sm:items-center sm:gap-2">
-                  <span className="block font-medium leading-snug text-foreground [overflow-wrap:anywhere] sm:truncate" title={team.teamName}>{breakable(team.teamName)}</span>
+                  <span className="block font-semibold leading-snug text-foreground [overflow-wrap:anywhere] sm:truncate" title={team.teamName}>{breakable(team.teamName)}</span>
                   <span className={detailed ? "flex-shrink-0" : "flex-shrink-0 hidden sm:inline lg:hidden xl:inline"}>
                     <CompetitionBadges competitions={team.activeCompetitions} />
                   </span>
@@ -241,7 +230,7 @@ export function LeagueTable({ standings, changes, notes = [], detailed = false }
             <td className="text-right py-0.5 px-1 xl:px-2 tabular-nums text-muted-foreground hidden sm:table-cell">
               {team.goalDifference > 0 ? `+${team.goalDifference}` : team.goalDifference}
             </td>
-            <td className="text-right py-0.5 px-1 xl:px-2 tabular-nums font-semibold text-foreground whitespace-nowrap">{team.points}{noted("points") && <NoteSign />}</td>
+            <td className="text-right py-0.5 px-1 xl:px-2 tabular-nums font-bold text-foreground whitespace-nowrap points">{team.points}{noted("points") && <NoteSign />}</td>
             <td className={`text-center py-0.5 px-1 xl:px-2 hidden sm:table-cell`}>
               <FormIndicator form={team.recentForm} />
             </td>
