@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { cupStatuses, displayStatus, eventRound, progressedTeamId } from "./cup-events.ts";
-import { buildRounds, currentStage } from "./european-cups.ts";
+import { buildLeaguePhase, buildRounds, currentStage } from "./european-cups.ts";
 import { parseEvent } from "./domestic-cups.ts";
 
 // Captured from ESPN: 2025-26 Champions League knockouts and December 2026 cup rounds
@@ -70,4 +70,26 @@ test("league-phase teams are judged by position once their matches end", () => {
 test("penalty scores come from the shootout", () => {
   const match = parseEvent(coppa.find((e: any) => e.status.type.name === "STATUS_FINAL_PEN"))!;
   assert.deepEqual([match.homeTeam.penaltyScore, match.awayTeam.penaltyScore], [2, 1]);
+});
+
+test("league phase form includes the last five completed games even outside the recent feed", () => {
+  const game = (home: string, away: string, h?: number, a?: number, live = false) => ({
+    status: { type: live ? { state: "in", name: "STATUS_SECOND_HALF" } : { completed: true, name: "STATUS_FULL_TIME" } },
+    competitions: [{ competitors: [
+      { team: { id: home, displayName: home }, homeAway: "home", score: h },
+      { team: { id: away, displayName: away }, homeAway: "away", score: a },
+    ] }],
+  });
+  const events = [
+    game("A", "B", 9, 0), // older than the last five
+    game("A", "B", 0, 2), game("B", "A", 0, 0), game("A", "B", 1, 0),
+    game("B", "A", 3, 2), game("B", "A", 1, 4),
+    game("A", "B"), game("A", "B", 0, 2, true),
+    ...Array.from({ length: 10 }, () => game("C", "D", 1, 1)),
+  ];
+  const entries = ["A", "B", "C", "D", "E"].map(id => ({ team: { id, displayName: id } }));
+  const phase = buildLeaguePhase(events, [{ name: "League Phase", entries }])!;
+  assert.equal(phase.recentMatches.length, 10);
+  assert.ok(phase.recentMatches.every(match => match.homeTeam.id === "C"));
+  assert.deepEqual(phase.tables[0].standings.map(t => t.recentForm), ["WLWDL", "LWLDW", "DDDDD", "DDDDD", undefined]);
 });

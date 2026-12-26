@@ -13,7 +13,7 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SiteFooter, SiteHeader } from "@/components/site-shell";
 import { track } from "@/lib/analytics";
-import { ChanceLabel } from "@/components/league-table";
+import { ChanceLabel, FormIndicator } from "@/components/league-table";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
 import { formatDistanceToNow, format, isToday, isTomorrow } from "date-fns";
 import { useState, useRef, useEffect, useCallback } from "react";
@@ -325,14 +325,21 @@ function LeagueTablePreview({ phase, limit = 8 }: { phase: CupLeaguePhase; limit
 
 function StandingRow({ row, compact }: { row: CupStandingRow; compact?: boolean }) {
   return (
-    <div className="flex items-center gap-2 py-1 px-1">
+    <div className="flex items-center gap-1 sm:gap-2 py-1 px-1">
       <span className="text-xs text-muted-foreground tabular-nums w-4 text-right">{row.rank}</span>
       {row.team.logo && (
         <TeamCrest src={row.team.logo} className="w-3.5 h-3.5 object-contain" />
       )}
-      <span className={`text-xs text-foreground/80 flex-1 truncate ${compact ? "" : "text-[13px]"}`}>
-        {row.team.name}
-      </span>
+      <div className="min-w-0 flex-1 flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+        <span className={`text-foreground/80 sm:flex-1 truncate ${compact ? "text-xs" : "text-[13px]"}`} title={row.team.name}>
+          {row.team.name}
+        </span>
+        {!compact && (
+          <div className="w-fit sm:w-28 sm:shrink-0">
+            <FormIndicator form={row.recentForm} />
+          </div>
+        )}
+      </div>
       {!compact && (
         <>
           <span className="text-xs text-muted-foreground tabular-nums w-5 text-center">{row.gamesPlayed}</span>
@@ -342,11 +349,11 @@ function StandingRow({ row, compact }: { row: CupStandingRow; compact?: boolean 
         </>
       )}
       <span className="text-xs font-semibold tabular-nums text-foreground w-5 text-right">{row.points}</span>
-      {row.zone && (
-        <span className={`text-[11px] font-bold px-1 rounded border leading-tight min-w-[2.75rem] text-center whitespace-nowrap ${zoneBadgeClass(row.zone)}`}>
+      {row.zone ? (
+        <span className={`text-[11px] font-bold px-1 rounded border leading-tight w-12 text-center whitespace-nowrap ${zoneBadgeClass(row.zone)}`}>
           {row.zone}
         </span>
-      )}
+      ) : !compact && <span className="w-12" />}
     </div>
   );
 }
@@ -361,13 +368,14 @@ function LeaguePhaseTables({ phase }: { phase: CupLeaguePhase }) {
               <Trophy className="w-3.5 h-3.5 competition-ink" />
               <span className="text-[13px] font-medium text-muted-foreground">{table.name}</span>
             </div>
-            <div className="flex items-center gap-2 mt-2 text-[11px] text-muted-foreground">
+            <div className="flex items-center gap-1 sm:gap-2 mt-2 text-[11px] text-muted-foreground">
               <span className="w-4" />
               <span className="flex-1">Team</span>
+              <span className="hidden sm:block w-28 text-center" title="Newest match on the right">Last 5</span>
               <span className="w-5 text-center">GP</span>
               <span className="w-6 text-center">GD</span>
               <span className="w-5 text-right">Pts</span>
-              <span className="w-10" />
+              <span className="w-12" />
             </div>
           </div>
           <div className="px-3 py-1 divide-y divide-border/40">
@@ -375,6 +383,9 @@ function LeaguePhaseTables({ phase }: { phase: CupLeaguePhase }) {
               <StandingRow key={row.team.id || row.rank} row={row} />
             ))}
           </div>
+          <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
+            Last five matches in this phase, newest on the right.
+          </p>
         </Card>
       ))}
     </div>

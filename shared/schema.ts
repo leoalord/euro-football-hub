@@ -292,6 +292,7 @@ export type CupFavorite = z.infer<typeof cupFavoriteSchema>;
 
 export const cupStandingRowSchema = z.object({
   rank: z.number(),
+  recentForm: z.string().optional(), // Last five league-phase results, newest first
   team: cupTeamSchema,
   gamesPlayed: z.number(),
   wins: z.number(),

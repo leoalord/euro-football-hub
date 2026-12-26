@@ -1,3 +1,4 @@
+import { recentFormByTeam } from "./recent-form";
 import { byKickoff, isPlaying } from "@shared/fixture-status";
 import { planFixtureRefresh } from "./fixture-refresh";
 import { darkLogo } from "./team-names";
@@ -240,24 +241,6 @@ async function fetchLeagueMatches(slug: LeagueSlug): Promise<LeagueMatches> {
   return data;
 }
 
-function applyRecentForm(standings: StandingEntry[], recentMatches: Match[]): void {
-  for (const team of standings) {
-    const teamMatches = recentMatches
-      .filter(m => m.homeTeam.id === team.teamId || m.awayTeam.id === team.teamId)
-      .filter(m => m.homeTeam.score != null && m.awayTeam.score != null)
-      .slice(0, 5);
-    if (teamMatches.length === 0) continue;
-    team.recentForm = teamMatches.map(m => {
-      const isHome = m.homeTeam.id === team.teamId;
-      const teamScore = isHome ? (m.homeTeam.score ?? 0) : (m.awayTeam.score ?? 0);
-      const oppScore = isHome ? (m.awayTeam.score ?? 0) : (m.homeTeam.score ?? 0);
-      if (teamScore > oppScore) return "W";
-      if (teamScore < oppScore) return "L";
-      return "D";
-    }).join("");
-  }
-}
-
 /** Both chances for every team, or nothing where Kalshi has no usable price. */
 export function attachChances(standings: StandingEntry[], odds: LeagueOdds | null): void {
   if (!odds) return;
@@ -488,7 +471,8 @@ async function buildLeagueData(slug: LeagueSlug): Promise<LeagueData> {
     }
   }
 
-  applyRecentForm(standings, matches.recent);
+  const forms = recentFormByTeam(matches.recent);
+  for (const team of standings) team.recentForm = forms.get(team.teamId);
 
   attachChances(standings, kalshiOdds);
 

@@ -181,7 +181,7 @@ export function LeagueTable({ standings, changes, notes = [], detailed = false }
           {detailed && ["W", "D", "L", "GF", "GA"].map(h => <th key={h} className={`${head} hidden md:table-cell`}>{h}</th>)}
           <th className={`${head} text-right hidden sm:table-cell`}><abbr title="Goal difference" className="no-underline">GD</abbr></th>
           <th className={`${head} text-right`}>Pts</th>
-          <th className={`${head} text-center hidden sm:table-cell`}>Form</th>
+          <th className={`${head} text-center hidden sm:table-cell whitespace-nowrap`} title="Newest match on the right">Last 5</th>
           <th className={`${head} text-right`}>Title</th>
           <th className={`${head} text-right pr-3`}>Relegated</th>
         </tr>

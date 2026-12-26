@@ -1,3 +1,4 @@
+import { recentFormByTeam } from "./recent-form";
 import { planFixtureRefresh } from "./fixture-refresh";
 import { EURO_CUP_CONFIG, type Chance, type EuropeanCupData, type CupTeam, type CupMatch, type CupTie, type CupRound, type CupFavorite, type CupGroupTable, type CupLeaguePhase, type CupStandingRow } from "@shared/schema";
 import { fetchKalshiMarkets, isEliminatedMarket, isSettled, marketChance, marketProbability } from "./kalshi-client";
@@ -104,7 +105,7 @@ function parseMatch(event: any): CupMatch | null {
     name: c.team?.displayName || c.team?.name || "",
     abbreviation: c.team?.abbreviation || c.team?.shortDisplayName || "",
     logo: darkLogo(c.team?.logo || c.team?.logos?.[0]?.href),
-    score: hasScore ? parseInt(c.score || "0", 10) : null,
+    score: hasScore && c.score != null && c.score !== "" && Number.isFinite(Number(c.score)) ? Number(c.score) : null,
   });
   const homeTeam = team(pair.home);
   const awayTeam = team(pair.away);
@@ -244,7 +245,7 @@ export async function fetchLeaguePhaseRanks(espnSlug: string): Promise<Map<strin
   return new Map(rows.map(r => [r.team.id, r.rank]));
 }
 
-function buildLeaguePhase(events: any[], rawTables: any[]): CupLeaguePhase | undefined {
+export function buildLeaguePhase(events: any[], rawTables: any[]): CupLeaguePhase | undefined {
   const finished = events.length > 0 && events.every(e => matchState(e) === "finished");
   const tables: CupGroupTable[] = rawTables.map(t => ({
     name: t.name,
@@ -255,11 +256,18 @@ function buildLeaguePhase(events: any[], rawTables: any[]): CupLeaguePhase | und
     .filter((m): m is { state: ReturnType<typeof matchState>; match: CupMatch } => m.match !== null);
   if (parsed.length === 0 && tables.length === 0) return undefined;
 
+  // Compute every team's form before limiting the results feed to ten matches.
+  const results = parsed.filter(m => m.state === "finished").map(m => m.match).reverse();
+  const forms = recentFormByTeam(results);
+  for (const table of tables) {
+    for (const row of table.standings) row.recentForm = forms.get(row.team.id);
+  }
+
   const isGroups = tables.length > 1 && tables.every(t => /^group\s/i.test(t.name));
   return {
     label: isGroups ? "Group Stage" : "League Phase",
     tables,
-    recentMatches: parsed.filter(m => m.state === "finished").map(m => m.match).reverse().slice(0, 10),
+    recentMatches: results.slice(0, 10),
     // Live matches lead the list; rows show their score
     upcomingMatches: [
       ...parsed.filter(m => m.state === "live"),
