@@ -12,6 +12,7 @@ A real-time dashboard tracking the top 5 European football leagues — Premier L
 - **Recent changes** — places gained or lost and meaningful moves in title and relegation chances, against a named day about a week earlier (needs saved history)
 - **Results by importance** — the latest results (a whole round, or the new matches followed by the last round until enough new ones have finished) ranked within each round by surprise, effect on the races and drama, with a short reason taken from the data (`server/ranking.ts`)
 - **Auto-refresh** — 5-minute cache during match hours and 30 minutes off-peak. The running server and open dashboards also check results two hours after each confirmed kickoff time, grouping simultaneous matches. Unresolved games get five-minute checks until four hours after kickoff, then normal polling continues. Only the source can confirm full time.
+- **Cup tabs** — each cup card and detail page includes Overview, Results, Fixtures and News. Results and Fixtures share the season schedule. News loads when the tab opens.
 - **League navigation** — the sticky links jump to each table on the dashboard. Existing links such as `#/league/ita.1` open that section directly. Expand the table for detailed statistics or switch between Overview, Results, Fixtures and News.
 
 ## Tech Stack
@@ -117,7 +118,7 @@ The slow path used to be a cache miss on `/api/dashboard`: each visit could wait
 The server now:
 
 1. **Serves stale data immediately** when the TTL expires, and refreshes ESPN/Kalshi in the background (stale-while-revalidate). Concurrent visitors share one in-flight fetch.
-2. **Warms the cache on boot** and keeps it warm on a timer just under the current TTL, so the first visitor after a deploy rarely waits.
+2. **Warms the cache on boot** and checks active competitions during matches. Idle schedules are checked every six hours for new dates. Open pages check a small change index once a minute and reload only affected competitions. Scores, match status, schedule changes and published updates invalidate only that competition’s headlines.
 3. **Collapses ESPN fan-out** — match history is fetched in two-week ranges instead of one request per day, and cup/European remaining-team scans run once globally instead of once per league.
 4. **Sends `Cache-Control: private, no-cache`** on API responses so browsers revalidate against the (now fast) server cache rather than keeping a long stale copy.
 5. **Persists the last dashboard/league/cups payload in `localStorage`** so a revisit paints immediately while a background refetch runs.

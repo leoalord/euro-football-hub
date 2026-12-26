@@ -6,7 +6,6 @@ import { format, formatDistanceToNow } from "date-fns";
 export function useSiteUpdates() {
   return useCachedQuery<SiteUpdates>({
     queryKey: ["/api/updates"],
-    refetchInterval: 5 * 60_000,
     staleTime: 60_000,
   }).data;
 }

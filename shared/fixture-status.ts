@@ -27,7 +27,7 @@ export function awaitingUpdate(
   return !match.timeTbc && /scheduled|^pre\b/i.test(match.status) && kickoff <= now;
 }
 
-function checkedMatch<T extends Match | CupMatch | DomesticCupMatch>(match: T, readAt: string | undefined, now: number): T {
+export function checkedMatch<T extends Match | CupMatch | DomesticCupMatch>(match: T, readAt: string | undefined, now: number): T {
   if (!awaitingUpdate(match, readAt, now)) return match;
   return {
     ...match,
